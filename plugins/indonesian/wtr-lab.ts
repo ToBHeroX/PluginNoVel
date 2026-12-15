@@ -71,9 +71,45 @@ class WtrLabPlugin implements Plugin.PluginBase {
   name = 'WTR-Lab';
   icon = 'src/id/wtr-lab/icon.png';
   site = 'https://wtr-lab.com/';
-  version = '1.0.8';
+  version = '1.0.9';
 
   private translationCache = new Map<string, string>();
+
+  /**
+   * Decode entitas HTML (&#39; &#x27; &quot; &amp; dll) jadi karakter asli.
+   * Body bab dari API situs menyimpan apostrof sebagai &#39; (kejadian
+   * Circle of Inevitability, 2026-12-15); tanpa decode, escape() di
+   * parseChapter mengubahnya jadi &amp;#39; dan tampil mentah di aplikasi,
+   * padahal di browser normal karena browser yang men-decode.
+   */
+  private decodeEntities(text: string): string {
+    if (!text || text.indexOf('&') === -1) return text || '';
+    const named: Record<string, string> = {
+      amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+      hellip: '…', mdash: '—', ndash: '–', lsquo: '‘', rsquo: '’',
+      ldquo: '“', rdquo: '”', laquo: '«', raquo: '»', copy: '©',
+      reg: '®', trade: '™', deg: '°', middot: '·', bull: '•',
+    };
+    return text.replace(
+      /&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z][a-zA-Z0-9]+);/g,
+      (whole, body: string) => {
+        if (body[0] === '#') {
+          const code =
+            body[1] === 'x' || body[1] === 'X'
+              ? parseInt(body.slice(2), 16)
+              : parseInt(body.slice(1), 10);
+          if (!code || code < 0 || code > 0x10ffff) return whole;
+          if (code <= 0xffff) return String.fromCharCode(code);
+          const c = code - 0x10000;
+          return String.fromCharCode(
+            0xd800 + (c >> 10),
+            0xdc00 + (c & 0x3ff),
+          );
+        }
+        return named[body] !== undefined ? named[body] : whole;
+      },
+    );
+  }
 
   filters = {
     sort: {
@@ -321,12 +357,12 @@ class WtrLabPlugin implements Plugin.PluginBase {
     const nameId = translatedBatch[0] || name;
     const summaryBody = summaryParas.length
       ? translatedBatch.slice(1, 1 + summaryParas.length).join('\n\n')
-      : summary;
+      : this.decodeEntities(summary);
     // Judul asli (raw) + penulis di atas sinopsis, biar tahu raw-nya
     // walau semua tampilan lain bahasa Indonesia.
     const summaryHeader = [
-      `Judul asli: ${name}`,
-      author ? `Penulis: ${author}` : '',
+      `Judul asli: ${this.decodeEntities(name)}`,
+      author ? `Penulis: ${this.decodeEntities(author)}` : '',
     ]
       .filter(Boolean)
       .join('\n');
@@ -344,7 +380,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
       path: novelPath,
       name: nameId,
       cover: cover.startsWith('http') ? cover : cover ? `${this.site.replace(/\/$/, "")}${cover}` : '',
-      author,
+      author: this.decodeEntities(author),
       summary: summaryId,
       status,
       genres: genresId,
@@ -361,7 +397,10 @@ class WtrLabPlugin implements Plugin.PluginBase {
    * yang sama dengan yang dikirim situs ke semua pengunjung).
    * Gagal terjemah -> kembalikan teks Inggris apa adanya.
    */
-  private async translateToIndonesian(lines: string[]): Promise<string[]> {
+  private async translateToIndonesian(rawLines: string[]): Promise<string[]> {
+    // Entitas HTML (&#39; dll) di-decode dulu supaya tidak ikut diterjemahkan
+    // dan tidak tampil mentah.
+    const lines = rawLines.map(line => this.decodeEntities(line || ''));
     // Cache per sesi + dedupe: judul yang sama tidak diterjemahkan ulang.
     const missing: string[] = [];
     const seenMissing = new Set<string>();
@@ -389,12 +428,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
     if (current.length) chunks.push(current);
 
     const clean = (t: string) =>
-      (t || '')
-        .replace(/\s?style=".*?"/g, '')
-        .replace(/&(nbsp|amp|quot|lt|gt);/g, (_, e: string) =>
-          e === 'nbsp' ? ' ' : e === 'amp' ? '&' : e === 'quot' ? '"' : e === 'lt' ? '<' : '>',
-        )
-        .trim();
+      this.decodeEntities((t || '').replace(/\s?style=".*?"/g, '')).trim();
     let nextChunk = 0;
     const worker = async () => {
       while (nextChunk < chunks.length) {
@@ -537,7 +571,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
             const translated = await this.translateToIndonesian(lines);
             const escape = (t: string) =>
               t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            const rawTitle = json.chapter?.title?.trim();
+            const rawTitle = this.decodeEntities(json.chapter?.title?.trim() || '');
             const title = rawTitle
               ? (await this.translateToIndonesian([rawTitle]))[0]
               : rawTitle;
