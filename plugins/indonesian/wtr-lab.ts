@@ -74,7 +74,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
   name = 'WTR-Lab';
   icon = 'src/id/wtr-lab/icon.png';
   site = 'https://wtr-lab.com/';
-  version = '1.0.13';
+  version = '1.0.14';
 
   private translationCache = new Map<string, string>();
 
@@ -139,8 +139,31 @@ class WtrLabPlugin implements Plugin.PluginBase {
     },
   } satisfies Filters;
 
+  /**
+   * Header mirip browser. WTR-Lab membalas 403 / Security Check untuk
+   * request tanpa User-Agent browser (terbukti 2026-12-15: UA bawaan
+   * library HTTP ditolak, UA Chrome Android lolos). Di LNReader fetchApi
+   * sudah membawa UA browser + cookie WebView; di Chimahon request plugin
+   * anonim tanpa cookie login, jadi header ini yang membuat request
+   * terlihat seperti pembaca web biasa. Referer/Origin meniru web reader.
+   */
+  private browserHeaders(referer?: string): Record<string, string> {
+    const headers: Record<string, string> = {
+      'User-Agent':
+        'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 ' +
+        '(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+      Accept: 'application/json, text/html;q=0.9, */*;q=0.8',
+      'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8',
+    };
+    if (referer) {
+      headers.Referer = referer;
+      headers.Origin = this.site.replace(/\/$/, '');
+    }
+    return headers;
+  }
+
   private async fetchHtml(url: string, isSearch = false): Promise<string> {
-    const res = await fetchApi(url);
+    const res = await fetchApi(url, { headers: this.browserHeaders(url) });
     checkResponse(res, { search: isSearch });
     return await res.text();
   }
@@ -210,7 +233,10 @@ class WtrLabPlugin implements Plugin.PluginBase {
     if (pageNo > 1) return [];
     const res = await fetchApi(`${this.site}api/search`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        ...this.browserHeaders(`${this.site}id/novel-list`),
+        'Content-Type': 'application/json',
+      },
       body: JSON.stringify({ text: searchTerm.trim() }),
     });
     checkResponse(res, { search: true });
@@ -312,7 +338,9 @@ class WtrLabPlugin implements Plugin.PluginBase {
     // Judul chapter asli dari API publik situs: GET /api/chapters/{raw_id}.
     if (rawId) {
       try {
-        const res = await fetchApi(`${this.site}api/chapters/${rawId}`);
+        const res = await fetchApi(`${this.site}api/chapters/${rawId}`, {
+          headers: this.browserHeaders(url),
+        });
         checkResponse(res);
         const json = (await res.json()) as {
           chapters?: Array<{
@@ -512,7 +540,10 @@ class WtrLabPlugin implements Plugin.PluginBase {
         try {
           const res = await fetchApi(`${this.site}api/reader/get`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              ...this.browserHeaders(chapterUrl),
+              'Content-Type': 'application/json',
+            },
             body: JSON.stringify({
               translate: service,
               language: 'id',
@@ -562,6 +593,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
               json.content_url.startsWith('http')
                 ? json.content_url
                 : `${this.site.replace(/\/$/, '')}${json.content_url}`,
+              { headers: this.browserHeaders(chapterUrl) },
             );
             const contentText = await contentRes.text();
             if (looksLikeSecurityCheck(contentText)) {
@@ -592,13 +624,16 @@ class WtrLabPlugin implements Plugin.PluginBase {
             )
             .filter(Boolean);
           if (lines.length) {
-            const translated = await this.translateToIndonesian(lines);
+            // Judul + isi satu batch translate (hemat satu roundtrip;
+            // runtime Chimahon membatasi evaluate 30 detik).
+            const rawTitle = this.decodeEntities(json.chapter?.title?.trim() || '');
+            const translatedAll = await this.translateToIndonesian(
+              rawTitle ? [rawTitle, ...lines] : lines,
+            );
+            const title = rawTitle ? translatedAll[0] : '';
+            const translated = rawTitle ? translatedAll.slice(1) : translatedAll;
             const escape = (t: string) =>
               t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            const rawTitle = this.decodeEntities(json.chapter?.title?.trim() || '');
-            const title = rawTitle
-              ? (await this.translateToIndonesian([rawTitle]))[0]
-              : rawTitle;
             const parts = title ? [`<p><b>${escape(title)}</b></p>`] : [];
             return parts
               .concat(translated.map(line => `<p>${escape(line)}</p>`))
@@ -612,20 +647,64 @@ class WtrLabPlugin implements Plugin.PluginBase {
           else if (msg) lastError = msg;
         }
       }
-      if (sawSecurityCheck) {
-        throw createPluginError(securityMessage, { url: chapterUrl });
+      // Cadangan terakhir: halaman HTML bab langsung (.chapter-body).
+      // Jalur ini membawa cookie WebView aplikasi (di Chimahon cookie
+      // hasil login/selesai tantangan di WebView diteruskan ke fetch
+      // plugin), jadi bisa lolos saat API anonim kena Security Check.
+      if (!locked) {
+        try {
+          const html = await this.fetchHtml(chapterUrl);
+          if (!looksLikeSecurityCheck(html)) {
+            const $ = parseHTML(html);
+            const htmlLines: string[] = [];
+            $('.chapter-body [data-line]').each((_, el) => {
+              const text = $(el).text().trim();
+              if (text) htmlLines.push(text);
+            });
+            if (!htmlLines.length) {
+              $('.chapter-body p').each((_, el) => {
+                const text = $(el).text().trim();
+                if (text) htmlLines.push(text);
+              });
+            }
+            if (htmlLines.length > 3) {
+              const translated = await this.translateToIndonesian(htmlLines);
+              const escape = (t: string) =>
+                t
+                  .replace(/&/g, '&amp;')
+                  .replace(/</g, '&lt;')
+                  .replace(/>/g, '&gt;');
+              return translated
+                .map(line => `<p>${escape(line)}</p>`)
+                .join('\n');
+            }
+          } else {
+            sawSecurityCheck = true;
+          }
+        } catch {
+          // abaikan, jatuh ke pesan error di bawah
+        }
       }
-      if (locked) {
-        throw createPluginError(
-          'Chapter ini terkunci login/VIP di WTR-Lab.',
-          { url: chapterUrl },
-        );
-      }
-      if (lastError) {
-        throw createPluginError(
-          `WTR-Lab tidak memberi isi bab (${lastError}). Coba lagi nanti atau buka lewat WebView.`,
-          { url: chapterUrl },
-        );
+      const failMessage = sawSecurityCheck
+        ? securityMessage
+        : locked
+          ? 'Chapter ini terkunci login/VIP di WTR-Lab.'
+          : lastError
+            ? `WTR-Lab tidak memberi isi bab (${lastError}). Coba lagi nanti atau buka lewat WebView.`
+            : '';
+      if (failMessage) {
+        // Chimahon menelan error plugin jadi layar kosong "Couldn't load
+        // chapter" tanpa pesan. Di runtime Chimahon (penanda
+        // __useNativeCheerio selalu terdefinisi) kembalikan pesan sebagai
+        // isi bab supaya user tahu harus apa; di LNReader tetap throw
+        // supaya tidak tersimpan sebagai teks bab.
+        const isChimahon =
+          typeof (globalThis as Record<string, unknown>).__useNativeCheerio !==
+          'undefined';
+        if (isChimahon) {
+          return `<p>${failMessage}</p><p>Di Chimahon: buka bab ini lewat WebView, selesaikan Security Check / login di sana, lalu kembali dan muat ulang babnya.</p>`;
+        }
+        throw createPluginError(failMessage, { url: chapterUrl });
       }
     }
     throw createPluginError(PluginError.EmptyContent, { url: chapterUrl });
