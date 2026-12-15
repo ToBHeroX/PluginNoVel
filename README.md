@@ -18,9 +18,12 @@ Aktifkan bahasa Indonesia di pengaturan plugin bila plugin tidak muncul.
   hasil kompilasi ES5 minified di `.js/src/plugins/indonesian/wtr-lab.js`,
   manifest di `.dist/plugins.min.json`.
 
-Catatan: pencarian belum terverifikasi, judul chapter generik "Chapter N",
-chapter terkunci login/VIP tidak dibuka.
+WTR-Lab: semua tampilan bahasa Indonesia (judul, sinopsis, genre, judul bab,
+isi bab), sinopsis diawali judul asli + penulis, bab dikelompokkan per 500.
+Chapter terkunci login/VIP tidak dibuka.
 
-Manifest `.dist/plugins.min.json` juga memuat entri plugin-plugin
-[plugnovindo](https://github.com/rickyond/plugnovindo) (URL JS menunjuk ke
-repository mereka) supaya cukup pasang satu repository ini di LNReader.
+Manifest `.dist/plugins.min.json` juga memuat plugin-plugin Indonesia dari
+[plugnovindo](https://github.com/rickyond/plugnovindo) (lisensi MIT, lihat
+`THIRD_PARTY_NOTICES.md`) yang file JS-nya disalin ke repository ini
+(`.js/src/plugins/indonesian/`) supaya cukup pasang satu repository ini di
+LNReader. Ikon plugin tersebut masih menunjuk ke repository plugnovindo.
