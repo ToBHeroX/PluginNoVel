@@ -64,7 +64,7 @@ class KakuyomuPlugin implements Plugin.PluginBase {
   name = 'Kakuyomu';
   icon = 'src/id/kakuyomu/icon.png';
   site = 'https://kakuyomu.jp';
-  version = '1.0.0';
+  version = '1.0.1';
 
   private translationCache = new Map<string, string>();
 
@@ -121,6 +121,13 @@ class KakuyomuPlugin implements Plugin.PluginBase {
     }
   }
 
+  private coverUrl(workId: string): string {
+    // Situs tidak mengisi adminCoverImageUrl, tapi tiap karya punya og:image
+    // resmi di cdn-static (sampul berwarna + judul) yang bisa diakses tanpa
+    // token: /works/{id}/ogimage.png (terverifikasi 200 image/png).
+    return `https://cdn-static.kakuyomu.jp/works/${workId}/ogimage.png`;
+  }
+
   async popularNovels(
     pageNo: number,
     { filters }: Plugin.PopularNovelsOptions<typeof this.filters>,
@@ -150,7 +157,7 @@ class KakuyomuPlugin implements Plugin.PluginBase {
       novels.push({
         name: String(work.title).trim(),
         path: `/works/${id}`,
-        cover: work.adminCoverImageUrl || '',
+        cover: this.coverUrl(id),
       });
       if (novels.length >= 50) break;
     }
@@ -172,7 +179,7 @@ class KakuyomuPlugin implements Plugin.PluginBase {
       .map((v: any) => ({
         name: String(v.title).trim(),
         path: `/works/${v.id}`,
-        cover: v.adminCoverImageUrl || '',
+        cover: this.coverUrl(String(v.id)),
       }));
     const names = await this.translateToIndonesian(novels.map(n => n.name));
     novels.forEach((n, i) => (n.name = names[i] || n.name));
@@ -271,7 +278,7 @@ class KakuyomuPlugin implements Plugin.PluginBase {
     return {
       path: novelPath,
       name: nameId,
-      cover: work.adminCoverImageUrl || '',
+      cover: this.coverUrl(workId),
       author,
       summary: summaryBody ? `${headerLines}\n\n${summaryBody}` : headerLines,
       status:
