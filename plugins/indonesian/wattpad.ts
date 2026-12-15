@@ -14,7 +14,8 @@ try {
 } catch {
   sanitizeLib = null;
 }
-if (!sanitizeLib) sanitizeLib = __sanitizeFallback;
+// Chimahon mengembalikan {} untuk modul tak dikenal; validasi bentuknya.
+if (!sanitizeLib || !sanitizeLib.sanitizeHtml) sanitizeLib = __sanitizeFallback;
 let pluginErrorLib: any = null;
 try {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -22,7 +23,8 @@ try {
 } catch {
   pluginErrorLib = null;
 }
-if (!pluginErrorLib) pluginErrorLib = __pluginErrorFallback;
+if (!pluginErrorLib || !pluginErrorLib.checkResponse)
+  pluginErrorLib = __pluginErrorFallback;
 const { sanitizeHtml } = sanitizeLib;
 const { assertNoChallenge, checkResponse, createPluginError, PluginError } =
   pluginErrorLib;
@@ -66,7 +68,7 @@ class WattpadPlugin {
   name = 'Wattpad';
   icon = 'src/id/wattpad/icon.png?v=4';
   site = `${SITE}/`;
-  version = '1.0.4';
+  version = '1.0.5';
 
   filters = {
     category: {

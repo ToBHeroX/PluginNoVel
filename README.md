@@ -37,3 +37,11 @@ LNReader. Ikon plugin tersebut masih menunjuk ke repository plugnovindo.
   metadata dari API resmi Syosetu, daftar/isi bab dari ncode.syosetu.com,
   sampul og:image resmi karya. Semua tampilan diterjemahkan ja→id,
   sinopsis diawali judul asli + penulis.
+
+## Cara pasang di Chimahon
+
+Repository yang sama bisa dipakai di Chimahon (Novel extensions →
+Extension repositories → Add repository, tempel URL di atas).
+Penting: Chimahon mengelompokkan plugin `Bahasa Indonesia` sebagai
+bahasa "Other", jadi buka filter bahasa di Novel extensions dan
+nyalakan **Other** supaya 18 plugin ini muncul.

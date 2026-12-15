@@ -41,7 +41,10 @@ const pluginErrorFallback = {
 let pluginErrorLib = pluginErrorFallback;
 try {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  pluginErrorLib = require('@libs/pluginError') || pluginErrorFallback;
+  // Runtime Chimahon mengembalikan {} untuk modul tak dikenal (truthy),
+  // jadi validasi bentuknya, jangan cuma cek truthy.
+  const lib = require('@libs/pluginError');
+  pluginErrorLib = lib && lib.checkResponse ? lib : pluginErrorFallback;
 } catch {
   pluginErrorLib = pluginErrorFallback;
 }
@@ -71,7 +74,7 @@ class SyosetuPlugin implements Plugin.PluginBase {
   name = 'Syosetu';
   icon = 'src/id/syosetu/icon.png';
   site = 'https://ncode.syosetu.com';
-  version = '1.0.3';
+  version = '1.0.4';
 
   private translationCache = new Map<string, string>();
 

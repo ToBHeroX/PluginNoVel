@@ -41,7 +41,10 @@ const pluginErrorFallback = {
 let pluginErrorLib = pluginErrorFallback;
 try {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  pluginErrorLib = require('@libs/pluginError') || pluginErrorFallback;
+  // Runtime Chimahon mengembalikan {} untuk modul tak dikenal (truthy),
+  // jadi validasi bentuknya, jangan cuma cek truthy.
+  const lib = require('@libs/pluginError');
+  pluginErrorLib = lib && lib.checkResponse ? lib : pluginErrorFallback;
 } catch {
   pluginErrorLib = pluginErrorFallback;
 }
@@ -64,7 +67,7 @@ class KakuyomuPlugin implements Plugin.PluginBase {
   name = 'Kakuyomu';
   icon = 'src/id/kakuyomu/icon.png';
   site = 'https://kakuyomu.jp';
-  version = '1.0.4';
+  version = '1.0.5';
 
   private translationCache = new Map<string, string>();
 
