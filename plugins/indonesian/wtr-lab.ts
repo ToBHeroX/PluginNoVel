@@ -71,7 +71,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
   name = 'WTR-Lab';
   icon = 'src/id/wtr-lab/icon.png';
   site = 'https://wtr-lab.com/';
-  version = '1.0.9';
+  version = '1.0.10';
 
   private translationCache = new Map<string, string>();
 
@@ -313,7 +313,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
                 ? ch.updated_at.slice(0, 10)
                 : undefined,
               // Kelompokkan per 500 chapter supaya daftar tidak scroll panjang.
-              page: `Bab ${start}-${start + 499}`,
+              page: `${Math.floor((start - 1) / 500) + 1}`, // page harus angka murni: LNReader membandingkan castInt(page); label 'Bab 1-500' membuat bab berikutnya selalu kembali ke bab 1
             };
           });
       } catch {
@@ -331,7 +331,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
           name: `Bab ${i}`,
           path: `${basePath}/chapter-${i}`,
           chapterNumber: i,
-          page: `Bab ${start}-${start + 499}`,
+          page: `${Math.floor((start - 1) / 500) + 1}`, // page harus angka murni: LNReader membandingkan castInt(page); label 'Bab 1-500' membuat bab berikutnya selalu kembali ke bab 1
         });
       }
     }

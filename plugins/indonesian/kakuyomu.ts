@@ -64,7 +64,7 @@ class KakuyomuPlugin implements Plugin.PluginBase {
   name = 'Kakuyomu';
   icon = 'src/id/kakuyomu/icon.png';
   site = 'https://kakuyomu.jp';
-  version = '1.0.2';
+  version = '1.0.3';
 
   private translationCache = new Map<string, string>();
 
@@ -277,7 +277,7 @@ class KakuyomuPlugin implements Plugin.PluginBase {
         releaseTime: item.episode.publishedAt
           ? new Date(item.episode.publishedAt).toISOString().slice(0, 10)
           : undefined,
-        page: `Bab ${start}-${start + 499}`,
+        page: `${Math.floor((start - 1) / 500) + 1}`, // page angka murni (lihat wtr-lab)
       };
     });
 
