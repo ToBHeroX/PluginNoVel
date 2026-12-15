@@ -71,7 +71,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
   name = 'WTR-Lab';
   icon = 'src/id/wtr-lab/icon.png';
   site = 'https://wtr-lab.com/';
-  version = '1.0.7';
+  version = '1.0.8';
 
   private translationCache = new Map<string, string>();
 
@@ -433,80 +433,144 @@ class WtrLabPlugin implements Plugin.PluginBase {
 
   async parseChapter(chapterPath: string): Promise<string> {
     const match = chapterPath.match(/\/novel\/(\d+)\/[^/]+\/chapter-(\d+)/);
+    const chapterUrl = this.resolveUrl(chapterPath, false);
+    const securityMessage =
+      'WTR-Lab meminta Security Check untuk IP kamu (aktivitas membaca dianggap tidak biasa). ' +
+      'Buka bab ini lewat WebView, selesaikan tantangannya, lalu coba lagi. ' +
+      'Kalau masih gagal, tunggu sebentar atau ganti jaringan.';
+    const looksLikeSecurityCheck = (text: string) =>
+      /security check|unusual reading activity|complete the challenge|captcha|verify you are human|cloudflare/i.test(
+        text || '',
+      );
     if (match) {
-      // Isi chapter dimuat AJAX: POST /api/reader/get lalu GET content_url.
-      const res = await fetchApi(`${this.site}api/reader/get`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          translate: 'ai',
-          language: 'id',
-          raw_id: parseInt(match[1], 10),
-          chapter_no: parseInt(match[2], 10),
-        }),
-      });
-      checkResponse(res);
-      const json = (await res.json()) as {
-        success?: boolean;
-        code?: string;
-        error?: string;
-        chapter?: { title?: string; locked?: boolean };
-        content_url?: string;
-        data?: unknown;
-      };
-      if (!json.success || json.chapter?.locked) {
+      let sawSecurityCheck = false;
+      let locked = false;
+      let lastError = '';
+      // Layanan "ai" bisa kena security check per-IP (kejadian Circle of
+      // Inevitability bab 1 di HP Surya, 2026-12-15: web menampilkan
+      // Security Check Required dan plugin hanya bilang EmptyContent).
+      // Coba layanan lain dulu sebelum menyerah.
+      for (const service of ['ai', 'webplus', 'web']) {
+        try {
+          const res = await fetchApi(`${this.site}api/reader/get`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              translate: service,
+              language: 'id',
+              raw_id: parseInt(match[1], 10),
+              chapter_no: parseInt(match[2], 10),
+            }),
+          });
+          const rawText = await res.text();
+          if (looksLikeSecurityCheck(rawText)) {
+            sawSecurityCheck = true;
+            continue;
+          }
+          let json: {
+            success?: boolean;
+            code?: string;
+            error?: string;
+            message?: string;
+            chapter?: { title?: string; locked?: boolean };
+            content_url?: string;
+            data?: unknown;
+          } | null = null;
+          try {
+            json = JSON.parse(rawText);
+          } catch {
+            if (!res.ok) lastError = `HTTP ${res.status}`;
+            continue;
+          }
+          if (!json) continue;
+          const apiMessage = `${json.code || ''} ${json.error || ''} ${json.message || ''}`;
+          if (looksLikeSecurityCheck(apiMessage)) {
+            sawSecurityCheck = true;
+            continue;
+          }
+          if (!json.success || json.chapter?.locked) {
+            if (json.code === 'CHAPTER_LOCKED' || json.chapter?.locked) {
+              locked = true;
+            } else if (json.error || json.message) {
+              lastError = json.error || json.message || '';
+            }
+            continue;
+          }
+          let data = json.data as
+            | { data?: { body?: string[]; glossary_data?: { terms?: string[][] } } }
+            | undefined;
+          if (!data && json.content_url) {
+            const contentRes = await fetchApi(
+              json.content_url.startsWith('http')
+                ? json.content_url
+                : `${this.site.replace(/\/$/, '')}${json.content_url}`,
+            );
+            const contentText = await contentRes.text();
+            if (looksLikeSecurityCheck(contentText)) {
+              sawSecurityCheck = true;
+              continue;
+            }
+            try {
+              const contentJson = JSON.parse(contentText) as {
+                success?: boolean;
+                data?: typeof data;
+              };
+              data = contentJson.data;
+            } catch {
+              if (!contentRes.ok) lastError = `HTTP ${contentRes.status}`;
+              continue;
+            }
+          }
+          const inner = data?.data;
+          const terms = inner?.glossary_data?.terms || [];
+          const lines = (inner?.body || [])
+            .map(line =>
+              line
+                .replace(/※(\d+)[⛬〓]/g, (_, n: string) => {
+                  const term = terms[parseInt(n, 10)];
+                  return term?.[0] || '';
+                })
+                .trim(),
+            )
+            .filter(Boolean);
+          if (lines.length) {
+            const translated = await this.translateToIndonesian(lines);
+            const escape = (t: string) =>
+              t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const rawTitle = json.chapter?.title?.trim();
+            const title = rawTitle
+              ? (await this.translateToIndonesian([rawTitle]))[0]
+              : rawTitle;
+            const parts = title ? [`<p><b>${escape(title)}</b></p>`] : [];
+            return parts
+              .concat(translated.map(line => `<p>${escape(line)}</p>`))
+              .join('\n');
+          }
+          // success tapi body kosong: coba layanan berikutnya, jangan
+          // langsung EmptyContent.
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e || '');
+          if (looksLikeSecurityCheck(msg)) sawSecurityCheck = true;
+          else if (msg) lastError = msg;
+        }
+      }
+      if (sawSecurityCheck) {
+        throw createPluginError(securityMessage, { url: chapterUrl });
+      }
+      if (locked) {
         throw createPluginError(
-          json.code === 'CHAPTER_LOCKED' || json.chapter?.locked
-            ? 'Chapter ini terkunci login/VIP di WTR-Lab.'
-            : json.error || PluginError.EmptyContent,
-          { url: this.resolveUrl(chapterPath, false) },
+          'Chapter ini terkunci login/VIP di WTR-Lab.',
+          { url: chapterUrl },
         );
       }
-      let data = json.data as
-        | { data?: { body?: string[]; glossary_data?: { terms?: string[][] } } }
-        | undefined;
-      if (!data && json.content_url) {
-        const contentRes = await fetchApi(
-          json.content_url.startsWith('http')
-            ? json.content_url
-            : `${this.site.replace(/\/$/, '')}${json.content_url}`,
+      if (lastError) {
+        throw createPluginError(
+          `WTR-Lab tidak memberi isi bab (${lastError}). Coba lagi nanti atau buka lewat WebView.`,
+          { url: chapterUrl },
         );
-        checkResponse(contentRes);
-        const contentJson = (await contentRes.json()) as {
-          success?: boolean;
-          data?: typeof data;
-        };
-        data = contentJson.data;
-      }
-      const inner = data?.data;
-      const terms = inner?.glossary_data?.terms || [];
-      const lines = (inner?.body || [])
-        .map(line =>
-          line
-            .replace(/※(\d+)[⛬〓]/g, (_, n: string) => {
-              const term = terms[parseInt(n, 10)];
-              return term?.[0] || '';
-            })
-            .trim(),
-        )
-        .filter(Boolean);
-      if (lines.length) {
-        const translated = await this.translateToIndonesian(lines);
-        const escape = (s: string) =>
-          s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        const rawTitle = json.chapter?.title?.trim();
-        const title = rawTitle
-          ? (await this.translateToIndonesian([rawTitle]))[0]
-          : rawTitle;
-        const parts = title ? [`<p><b>${escape(title)}</b></p>`] : [];
-        return parts
-          .concat(translated.map(line => `<p>${escape(line)}</p>`))
-          .join('\n');
       }
     }
-    throw createPluginError(PluginError.EmptyContent, {
-      url: this.resolveUrl(chapterPath, false),
-    });
+    throw createPluginError(PluginError.EmptyContent, { url: chapterUrl });
   }
 
   resolveUrl = (path: string, _isNovel?: boolean): string => {
