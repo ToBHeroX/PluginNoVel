@@ -71,7 +71,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
   name = 'WTR-Lab';
   icon = 'src/id/wtr-lab/icon.png';
   site = 'https://wtr-lab.com/';
-  version = '1.0.4';
+  version = '1.0.5';
 
   filters = {
     sort: {
@@ -173,15 +173,18 @@ class WtrLabPlugin implements Plugin.PluginBase {
     const json = (await res.json()) as {
       data?: Array<{
         id: number;
+        raw_id?: number;
         slug: string;
         data?: { title?: string; image?: string };
       }>;
     };
     return (json.data || [])
-      .filter(item => item.id && item.slug && item.data?.title)
+      // URL novel memakai raw_id, bukan id serie: /id/novel/{raw_id}/{slug}.
+      // Memakai id membuat novel lain yang terbuka (redirect situs).
+      .filter(item => (item.raw_id || item.id) && item.slug && item.data?.title)
       .map(item => ({
         name: item.data!.title!.trim(),
-        path: `/id/novel/${item.id}/${item.slug}`,
+        path: `/id/novel/${item.raw_id || item.id}/${item.slug}`,
         cover: item.data?.image || '',
       }));
   }
@@ -301,6 +304,64 @@ class WtrLabPlugin implements Plugin.PluginBase {
     };
   }
 
+
+  /**
+   * Terjemahkan baris chapter Inggris -> Indonesia persis seperti web
+   * wtr-lab.com/id: API situs hanya memberi teks Inggris (/en/), lalu
+   * browser menerjemahkannya client-side lewat Google Translate
+   * (translate-pa.googleapis.com/v1/translateHtml, kunci klien publik
+   * yang sama dengan yang dikirim situs ke semua pengunjung).
+   * Gagal terjemah -> kembalikan teks Inggris apa adanya.
+   */
+  private async translateToIndonesian(lines: string[]): Promise<string[]> {
+    const chunks: string[][] = [];
+    let current: string[] = [];
+    let size = 0;
+    for (const line of lines) {
+      if (size + line.length > 1800 && current.length) {
+        chunks.push(current);
+        current = [];
+        size = 0;
+      }
+      current.push(line);
+      size += line.length;
+    }
+    if (current.length) chunks.push(current);
+
+    const out: string[] = [];
+    for (const chunk of chunks) {
+      try {
+        const res = await fetchApi(
+          'https://translate-pa.googleapis.com/v1/translateHtml',
+          {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json+protobuf',
+              'X-Goog-API-Key': 'AIzaSyATBXajvzQLTDHEQbcpq0Ihe0vWDHmO520',
+            },
+            body: JSON.stringify([[chunk, 'en', 'id'], 'te_lib']),
+          },
+        );
+        const json = (await res.json()) as unknown[];
+        const translated = Array.isArray(json?.[0]) ? (json[0] as string[]) : null;
+        if (!translated || translated.length !== chunk.length) return lines;
+        for (const t of translated) {
+          out.push(
+            (t || '')
+              .replace(/\s?style=".*?"/g, '')
+              .replace(/&(nbsp|amp|quot|lt|gt);/g, (_, e: string) =>
+                e === 'nbsp' ? ' ' : e === 'amp' ? '&' : e === 'quot' ? '"' : e === 'lt' ? '<' : '>',
+              )
+              .trim(),
+          );
+        }
+      } catch {
+        return lines;
+      }
+    }
+    return out.length === lines.length ? out : lines;
+  }
+
   async parseChapter(chapterPath: string): Promise<string> {
     const match = chapterPath.match(/\/novel\/(\d+)\/[^/]+\/chapter-(\d+)/);
     if (match) {
@@ -361,12 +422,16 @@ class WtrLabPlugin implements Plugin.PluginBase {
         )
         .filter(Boolean);
       if (lines.length) {
+        const translated = await this.translateToIndonesian(lines);
         const escape = (s: string) =>
           s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        const title = json.chapter?.title?.trim();
+        const rawTitle = json.chapter?.title?.trim();
+        const title = rawTitle
+          ? (await this.translateToIndonesian([rawTitle]))[0]
+          : rawTitle;
         const parts = title ? [`<p><b>${escape(title)}</b></p>`] : [];
         return parts
-          .concat(lines.map(line => `<p>${escape(line)}</p>`))
+          .concat(translated.map(line => `<p>${escape(line)}</p>`))
           .join('\n');
       }
     }
