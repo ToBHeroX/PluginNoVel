@@ -32,3 +32,8 @@ LNReader. Ikon plugin tersebut masih menunjuk ke repository plugnovindo.
   struktur meniru plugin resmi lnreader-plugins (MIT). Semua tampilan
   diterjemahkan ja→id (judul, sinopsis, genre, judul bab, isi bab),
   sinopsis diawali judul asli + penulis, bab dikelompokkan per 500.
+
+- **Syosetu** (syosetu.com / ncode.syosetu.com) — novel web Jepang;
+  metadata dari API resmi Syosetu, daftar/isi bab dari ncode.syosetu.com,
+  sampul og:image resmi karya. Semua tampilan diterjemahkan ja→id,
+  sinopsis diawali judul asli + penulis, bab dikelompokkan per 500.
