@@ -1,20 +1,22 @@
 # PluginNoVel
 
-Repository plugin LNReader milik ToBHeroX.
+Repository plugin LNReader milik ToBHeroX, strukturnya meniru plugnovindo.
 
 ## Cara pasang di LNReader
 
 Settings → Repositories → tempel URL ini, lalu refresh dan install pluginnya:
 
 ```
-https://raw.githubusercontent.com/ToBHeroX/PluginNoVel/main/plugins.min.json
+https://raw.githubusercontent.com/ToBHeroX/PluginNoVel/main/.dist/plugins.min.json
 ```
 
 Aktifkan bahasa Indonesia di pengaturan plugin bila plugin tidak muncul.
 
 ## Plugin
 
-- **WTR-Lab** (wtr-lab.com/id) — sumber di `plugins/wtr-lab.ts`, hasil kompilasi `plugins/wtr-lab.js`.
+- **WTR-Lab** (wtr-lab.com/id) — sumber di `plugins/indonesian/wtr-lab.ts`,
+  hasil kompilasi ES5 minified di `.js/src/plugins/indonesian/wtr-lab.js`,
+  manifest di `.dist/plugins.min.json`.
 
 Catatan: pencarian belum terverifikasi, judul chapter generik "Chapter N",
 chapter terkunci login/VIP tidak dibuka.

@@ -3,11 +3,49 @@ import { fetchApi } from '@libs/fetch';
 import { Plugin } from '@/types/plugin';
 import { Filters, FilterTypes } from '@libs/filterInputs';
 import { NovelStatus } from '@libs/novelStatus';
-import {
-  checkResponse,
-  PluginError,
-  createPluginError,
-} from '@libs/pluginError';
+// @libs/pluginError tidak selalu disediakan runtime LNReader (plugnovindo
+// membundel fallback-nya); pakai punya aplikasi bila ada, selain itu fallback
+// lokal ini supaya require tidak melempar error saat plugin diinstall.
+const pluginErrorFallback = {
+  PluginError: {
+    Captcha: 'Captcha error, please open in webview',
+    Cloudflare: 'Cloudflare is blocking requests. Try again later.',
+    RateLimited: 'Too many requests (429). Please try again later.',
+    NotFound: 'Content not found (404), it may have been removed from this source.',
+    EmptyContent: 'No readable content was found.',
+    NetworkError: 'Could not reach site, please try to open in webview.',
+  } as Record<string, string>,
+  createPluginError: (code: string, opts?: { url?: string }) => {
+    const err = new Error(code) as Error & { code?: string; url?: string };
+    err.name = 'PluginError';
+    err.code = code;
+    if (opts?.url) err.url = opts.url;
+    return err;
+  },
+  checkResponse: (
+    res: { ok: boolean; status: number; url?: string },
+    opts?: { search?: boolean },
+  ) => {
+    if (res.ok || (opts?.search && res.status === 404)) return res;
+    const code =
+      res.status === 403 || res.status === 503
+        ? pluginErrorFallback.PluginError.Cloudflare
+        : res.status === 429
+          ? pluginErrorFallback.PluginError.RateLimited
+          : res.status === 404
+            ? pluginErrorFallback.PluginError.NotFound
+            : pluginErrorFallback.PluginError.NetworkError;
+    throw pluginErrorFallback.createPluginError(code, { url: res.url });
+  },
+};
+let pluginErrorLib = pluginErrorFallback;
+try {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  pluginErrorLib = require('@libs/pluginError') || pluginErrorFallback;
+} catch {
+  pluginErrorLib = pluginErrorFallback;
+}
+const { checkResponse, PluginError, createPluginError } = pluginErrorLib;
 
 /**
  * WTR-Lab (https://wtr-lab.com/id) — novel terjemahan mesin.
@@ -34,8 +72,8 @@ class WtrLabPlugin implements Plugin.PluginBase {
   id = 'wtr-lab.id';
   name = 'WTR-Lab';
   icon = 'src/id/wtr-lab/icon.png';
-  site = 'https://wtr-lab.com';
-  version = '1.0.1';
+  site = 'https://wtr-lab.com/';
+  version = '1.0.2';
 
   filters = {
     sort: {
@@ -96,7 +134,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
       novels.push({
         name,
         path,
-        cover: img.startsWith('http') ? img : img ? `${this.site}${img}` : '',
+        cover: img.startsWith('http') ? img : img ? `${this.site.replace(/\/$/, "")}${img}` : '',
       });
     });
 
@@ -115,7 +153,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
       : filters?.sort?.value || 'view';
     const status = filters?.status?.value || 'all';
     const url =
-      `${this.site}/id/novel-list?page=${pageNo}` +
+      `${this.site}id/novel-list?page=${pageNo}` +
       `&orderBy=${sort}&order=${sort === 'name' ? 'asc' : 'desc'}` +
       `&status=${status}`;
     return this.parseNovelList(await this.fetchHtml(url));
@@ -126,7 +164,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
     pageNo: number,
   ): Promise<Plugin.NovelItem[]> {
     const url =
-      `${this.site}/id/novel-list?page=${pageNo}` +
+      `${this.site}id/novel-list?page=${pageNo}` +
       `&search=${encodeURIComponent(searchTerm)}`;
     return this.parseNovelList(await this.fetchHtml(url, true));
   }
@@ -176,7 +214,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
     return {
       path: novelPath,
       name: name.replace(/\s*-\s*WTR-LAB.*$/i, '').trim(),
-      cover: cover.startsWith('http') ? cover : cover ? `${this.site}${cover}` : '',
+      cover: cover.startsWith('http') ? cover : cover ? `${this.site.replace(/\/$/, "")}${cover}` : '',
       author: '',
       summary,
       status,
@@ -211,7 +249,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
 
   resolveUrl = (path: string, _isNovel?: boolean): string => {
     if (path.startsWith('http')) return path;
-    return `${this.site}${path.startsWith('/') ? '' : '/'}${path}`;
+    return `${this.site.replace(/\/$/, '')}${path.startsWith('/') ? '' : '/'}${path}`;
   };
 }
 
