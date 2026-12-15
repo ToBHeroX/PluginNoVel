@@ -35,7 +35,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
   name = 'WTR-Lab';
   icon = 'src/id/wtr-lab/icon.png';
   site = 'https://wtr-lab.com';
-  version = '1.0.0';
+  version = '1.0.1';
 
   filters = {
     sort: {

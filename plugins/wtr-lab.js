@@ -2,6 +2,7 @@ var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
@@ -15,6 +16,7 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 var wtr_lab_exports = {};
 __export(wtr_lab_exports, {
   default: () => wtr_lab_default
@@ -26,35 +28,41 @@ var import_filterInputs = require("@libs/filterInputs");
 var import_novelStatus = require("@libs/novelStatus");
 var import_pluginError = require("@libs/pluginError");
 class WtrLabPlugin {
-  id = "wtr-lab.id";
-  name = "WTR-Lab";
-  icon = "src/id/wtr-lab/icon.png";
-  site = "https://wtr-lab.com";
-  version = "1.0.0";
-  filters = {
-    sort: {
-      label: "Urutkan",
-      value: "view",
-      type: import_filterInputs.FilterTypes.Picker,
-      options: [
-        { label: "Paling dilihat", value: "view" },
-        { label: "Terbaru diperbarui", value: "date" },
-        { label: "Pembaca terbanyak", value: "reader" },
-        { label: "Chapter terbanyak", value: "chapter" },
-        { label: "Nama A-Z", value: "name" }
-      ]
-    },
-    status: {
-      label: "Status",
-      value: "all",
-      type: import_filterInputs.FilterTypes.Picker,
-      options: [
-        { label: "Semua", value: "all" },
-        { label: "Ongoing", value: "ongoing" },
-        { label: "Completed", value: "completed" }
-      ]
-    }
-  };
+  constructor() {
+    __publicField(this, "id", "wtr-lab.id");
+    __publicField(this, "name", "WTR-Lab");
+    __publicField(this, "icon", "src/id/wtr-lab/icon.png");
+    __publicField(this, "site", "https://wtr-lab.com");
+    __publicField(this, "version", "1.0.1");
+    __publicField(this, "filters", {
+      sort: {
+        label: "Urutkan",
+        value: "view",
+        type: import_filterInputs.FilterTypes.Picker,
+        options: [
+          { label: "Paling dilihat", value: "view" },
+          { label: "Terbaru diperbarui", value: "date" },
+          { label: "Pembaca terbanyak", value: "reader" },
+          { label: "Chapter terbanyak", value: "chapter" },
+          { label: "Nama A-Z", value: "name" }
+        ]
+      },
+      status: {
+        label: "Status",
+        value: "all",
+        type: import_filterInputs.FilterTypes.Picker,
+        options: [
+          { label: "Semua", value: "all" },
+          { label: "Ongoing", value: "ongoing" },
+          { label: "Completed", value: "completed" }
+        ]
+      }
+    });
+    __publicField(this, "resolveUrl", (path, _isNovel) => {
+      if (path.startsWith("http")) return path;
+      return `${this.site}${path.startsWith("/") ? "" : "/"}${path}`;
+    });
+  }
   async fetchHtml(url, isSearch = false) {
     const res = await (0, import_fetch.fetchApi)(url);
     (0, import_pluginError.checkResponse)(res, { search: isSearch });
@@ -66,12 +74,13 @@ class WtrLabPlugin {
     const novels = [];
     const seen = /* @__PURE__ */ new Set();
     $('a[href*="/novel/"]').each((_, el) => {
+      var _a, _b;
       const href = ($(el).attr("href") || "").split("?")[0];
       const match = href.match(/\/novel\/(\d+)\/([^/]+)\/?$/);
       if (!match) return;
       const path = `/id/novel/${match[1]}/${match[2]}`;
       if (seen.has(path)) return;
-      const name = $(el).attr("title")?.trim() || $(el).find("img").attr("alt")?.trim() || $(el).text().trim();
+      const name = ((_a = $(el).attr("title")) == null ? void 0 : _a.trim()) || ((_b = $(el).find("img").attr("alt")) == null ? void 0 : _b.trim()) || $(el).text().trim();
       if (!name || name.length < 2) return;
       seen.add(path);
       const img = $(el).find("img").first().attr("src") || $(el).closest("div").find("img").first().attr("src") || "";
@@ -87,8 +96,9 @@ class WtrLabPlugin {
     showLatestNovels,
     filters
   }) {
-    const sort = showLatestNovels ? "date" : filters?.sort?.value || "view";
-    const status = filters?.status?.value || "all";
+    var _a, _b;
+    const sort = showLatestNovels ? "date" : ((_a = filters == null ? void 0 : filters.sort) == null ? void 0 : _a.value) || "view";
+    const status = ((_b = filters == null ? void 0 : filters.status) == null ? void 0 : _b.value) || "all";
     const url = `${this.site}/id/novel-list?page=${pageNo}&orderBy=${sort}&order=${sort === "name" ? "asc" : "desc"}&status=${status}`;
     return this.parseNovelList(await this.fetchHtml(url));
   }
@@ -97,15 +107,16 @@ class WtrLabPlugin {
     return this.parseNovelList(await this.fetchHtml(url, true));
   }
   async parseNovel(novelPath) {
+    var _a, _b, _c;
     const url = this.resolveUrl(novelPath, true);
     const body = await this.fetchHtml(url);
     const $ = (0, import_cheerio.load)(body);
-    const name = $('meta[property="og:title"]').attr("content")?.trim() || $("h1").first().text().trim() || "Tanpa Judul";
-    const cover = $('meta[property="og:image"]').attr("content")?.trim() || $("img").first().attr("src") || "";
-    const summary = $('meta[property="og:description"]').attr("content")?.trim() || "";
+    const name = ((_a = $('meta[property="og:title"]').attr("content")) == null ? void 0 : _a.trim()) || $("h1").first().text().trim() || "Tanpa Judul";
+    const cover = ((_b = $('meta[property="og:image"]').attr("content")) == null ? void 0 : _b.trim()) || $("img").first().attr("src") || "";
+    const summary = ((_c = $('meta[property="og:description"]').attr("content")) == null ? void 0 : _c.trim()) || "";
     const pageText = $("body").text();
     const statusMatch = pageText.match(/Status[:\s]+(Ongoing|Completed|Hiatus|Dropped)/i);
-    const statusText = (statusMatch?.[1] || "").toLowerCase();
+    const statusText = ((statusMatch == null ? void 0 : statusMatch[1]) || "").toLowerCase();
     const status = statusText === "completed" ? import_novelStatus.NovelStatus.Completed : statusText === "hiatus" ? import_novelStatus.NovelStatus.OnHiatus : import_novelStatus.NovelStatus.Ongoing;
     const countMatch = pageText.match(/Chapters?\s*:?\s*([\d.,]+)/i);
     const total = countMatch ? parseInt(countMatch[1].replace(/[.,]/g, ""), 10) : 0;
@@ -147,9 +158,5 @@ class WtrLabPlugin {
     const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     return lines.map((line) => `<p>${escape(line)}</p>`).join("\n");
   }
-  resolveUrl = (path, _isNovel) => {
-    if (path.startsWith("http")) return path;
-    return `${this.site}${path.startsWith("/") ? "" : "/"}${path}`;
-  };
 }
 var wtr_lab_default = new WtrLabPlugin();
