@@ -58,10 +58,8 @@ const { checkResponse, PluginError, createPluginError } = pluginErrorLib;
  * - Layanan terjemahan lewat query ?service=ai (default) | web | webplus.
  *
  * Catatan jujur:
- * - Parameter pencarian situs belum terverifikasi dari halaman publik;
- *   searchNovels mencoba ?search= pada novel-list. Bila situs mengabaikannya,
- *   hasil pencarian akan sama dengan daftar populer — perbaiki di sini bila
- *   parameter aslinya ketemu.
+ * - Pencarian situs lewat POST /api/search {text} (endpoint publik yang
+ *   dipakai kotak pencarian situs; ?search= di novel-list diabaikan situs).
  * - Daftar chapter tidak diambil dari halaman novel (paginasi/AJAX);
  *   jumlah chapter dibaca dari teks "Chapters N" lalu path chapter-1..N
  *   dibuat sendiri. Judul chapter jadi generik "Chapter N".
@@ -73,7 +71,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
   name = 'WTR-Lab';
   icon = 'src/id/wtr-lab/icon.png';
   site = 'https://wtr-lab.com/';
-  version = '1.0.2';
+  version = '1.0.3';
 
   filters = {
     sort: {
@@ -127,9 +125,11 @@ class WtrLabPlugin implements Plugin.PluginBase {
       if (!name || name.length < 2) return;
       seen.add(path);
 
+      const card = $(el).closest('[data-slot="card"]');
       const img =
         $(el).find('img').first().attr('src') ||
-        $(el).closest('div').find('img').first().attr('src') ||
+        card.find('img[alt]:not([alt=""])').first().attr('src') ||
+        card.find('img').first().attr('src') ||
         '';
       novels.push({
         name,
@@ -163,10 +163,27 @@ class WtrLabPlugin implements Plugin.PluginBase {
     searchTerm: string,
     pageNo: number,
   ): Promise<Plugin.NovelItem[]> {
-    const url =
-      `${this.site}id/novel-list?page=${pageNo}` +
-      `&search=${encodeURIComponent(searchTerm)}`;
-    return this.parseNovelList(await this.fetchHtml(url, true));
+    if (pageNo > 1) return [];
+    const res = await fetchApi(`${this.site}api/search`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: searchTerm.trim() }),
+    });
+    checkResponse(res, { search: true });
+    const json = (await res.json()) as {
+      data?: Array<{
+        id: number;
+        slug: string;
+        data?: { title?: string; image?: string };
+      }>;
+    };
+    return (json.data || [])
+      .filter(item => item.id && item.slug && item.data?.title)
+      .map(item => ({
+        name: item.data!.title!.trim(),
+        path: `/id/novel/${item.id}/${item.slug}`,
+        cover: item.data?.image || '',
+      }));
   }
 
   async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
