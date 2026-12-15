@@ -71,7 +71,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
   name = 'WTR-Lab';
   icon = 'src/id/wtr-lab/icon.png';
   site = 'https://wtr-lab.com/';
-  version = '1.0.3';
+  version = '1.0.4';
 
   filters = {
     sort: {
@@ -192,18 +192,45 @@ class WtrLabPlugin implements Plugin.PluginBase {
     const $ = parseHTML(body);
 
     const name =
-      $('meta[property="og:title"]').attr('content')?.trim() ||
       $('h1').first().text().trim() ||
+      ($('meta[property="og:title"]').attr('content') || '')
+        .replace(/^Read\s+/i, '')
+        .replace(/\s+RAW Indonesia Translation.*$/i, '')
+        .trim() ||
       'Tanpa Judul';
     const cover =
       $('meta[property="og:image"]').attr('content')?.trim() ||
       $('img').first().attr('src') ||
       '';
+    // Sinopsis asli di .desc-wrap .description (og:description hanya generik).
+    const summaryParts: string[] = [];
+    $('.desc-wrap .description p').each((_, el) => {
+      const text = $(el).text().trim();
+      if (text) summaryParts.push(text);
+    });
     const summary =
-      $('meta[property="og:description"]').attr('content')?.trim() || '';
+      summaryParts.join('\n\n') ||
+      $('.desc-wrap .description').first().text().trim() ||
+      $('meta[property="og:description"]').attr('content')?.trim() ||
+      '';
+    // Genre = badge kecil ber-class px-2 (action, adventure, ...).
+    const genreList: string[] = [];
+    $('span[class*="px-2"]').each((_, el) => {
+      const text = $(el).text().trim().toLowerCase();
+      if (/^[a-z][a-z-]*$/.test(text) && !genreList.includes(text)) genreList.push(text);
+    });
+    // Author: tautan /id/author/... (yang terakhir biasanya romanisasi).
+    const authors: string[] = [];
+    $('a[href*="/author/"]').each((_, el) => {
+      const text = $(el).text().trim();
+      if (text && !authors.includes(text)) authors.push(text);
+    });
+    const author = authors.length ? authors[authors.length - 1] : '';
 
     const pageText = $('body').text();
-    const statusMatch = pageText.match(/Status[:\s]+(Ongoing|Completed|Hiatus|Dropped)/i);
+    const statusMatch = pageText.match(
+      /Status\s*(Ongoing|Completed|Hiatus|Dropped)/i,
+    );
     const statusText = (statusMatch?.[1] || '').toLowerCase();
     const status =
       statusText === 'completed'
@@ -212,56 +239,140 @@ class WtrLabPlugin implements Plugin.PluginBase {
           ? NovelStatus.OnHiatus
           : NovelStatus.Ongoing;
 
-    // Jumlah chapter dari teks halaman, mis. "Chapters 184".
-    const countMatch = pageText.match(/Chapters?\s*:?\s*([\d.,]+)/i);
-    const total = countMatch
-      ? parseInt(countMatch[1].replace(/[.,]/g, ''), 10)
-      : 0;
-
     const basePath = novelPath.replace(/\/$/, '');
-    const chapters: Plugin.ChapterItem[] = [];
-    for (let i = 1; i <= total; i++) {
-      chapters.push({
-        name: `Chapter ${i}`,
-        path: `${basePath}/chapter-${i}`,
-        chapterNumber: i,
-      });
+    const rawId = (basePath.match(/\/novel\/(\d+)\//) || [])[1];
+    let chapters: Plugin.ChapterItem[] = [];
+    // Judul chapter asli dari API publik situs: GET /api/chapters/{raw_id}.
+    if (rawId) {
+      try {
+        const res = await fetchApi(`${this.site}api/chapters/${rawId}`);
+        checkResponse(res);
+        const json = (await res.json()) as {
+          chapters?: Array<{
+            order: number;
+            title?: string;
+            updated_at?: string;
+          }>;
+        };
+        chapters = (json.chapters || [])
+          .filter(ch => ch.order)
+          .map(ch => {
+            const start = Math.floor((ch.order - 1) / 500) * 500 + 1;
+            return {
+              name: (ch.title || `Chapter ${ch.order}`).trim(),
+              path: `${basePath}/chapter-${ch.order}`,
+              chapterNumber: ch.order,
+              releaseTime: ch.updated_at
+                ? ch.updated_at.slice(0, 10)
+                : undefined,
+              // Kelompokkan per 500 chapter supaya daftar tidak scroll panjang.
+              page: `Chapter ${start}-${start + 499}`,
+            };
+          });
+      } catch {
+        chapters = [];
+      }
+    }
+    if (!chapters.length) {
+      const countMatch = pageText.match(/Chapters?\s*:?\s*([\d.,]+)/i);
+      const total = countMatch
+        ? parseInt(countMatch[1].replace(/[.,]/g, ''), 10)
+        : 0;
+      for (let i = 1; i <= total; i++) {
+        const start = Math.floor((i - 1) / 500) * 500 + 1;
+        chapters.push({
+          name: `Chapter ${i}`,
+          path: `${basePath}/chapter-${i}`,
+          chapterNumber: i,
+          page: `Chapter ${start}-${start + 499}`,
+        });
+      }
     }
 
     return {
       path: novelPath,
-      name: name.replace(/\s*-\s*WTR-LAB.*$/i, '').trim(),
+      name,
       cover: cover.startsWith('http') ? cover : cover ? `${this.site.replace(/\/$/, "")}${cover}` : '',
-      author: '',
+      author,
       summary,
       status,
-      genres: '',
+      genres: genreList.join(','),
       chapters,
     };
   }
 
   async parseChapter(chapterPath: string): Promise<string> {
-    const url = this.resolveUrl(chapterPath, false);
-    const body = await this.fetchHtml(url);
-    const $ = parseHTML(body);
-
-    // Isi chapter: .chapter-body, baris bertanda data-line / pr-line-*.
-    let lines: string[] = [];
-    const bodyEl = $('.chapter-body').first();
-    const scope = bodyEl.length ? bodyEl : $('body');
-    scope.find('[data-line], [class*="pr-line-"], p').each((_, el) => {
-      const text = $(el).text().trim();
-      if (text) lines.push(text);
-    });
-    // Buang duplikat berurutan (judul chapter sering muncul dua kali).
-    lines = lines.filter((line, i) => i === 0 || line !== lines[i - 1]);
-
-    if (!lines.length) {
-      throw createPluginError(PluginError.EmptyContent, { url });
+    const match = chapterPath.match(/\/novel\/(\d+)\/[^/]+\/chapter-(\d+)/);
+    if (match) {
+      // Isi chapter dimuat AJAX: POST /api/reader/get lalu GET content_url.
+      const res = await fetchApi(`${this.site}api/reader/get`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          translate: 'ai',
+          language: 'id',
+          raw_id: parseInt(match[1], 10),
+          chapter_no: parseInt(match[2], 10),
+        }),
+      });
+      checkResponse(res);
+      const json = (await res.json()) as {
+        success?: boolean;
+        code?: string;
+        error?: string;
+        chapter?: { title?: string; locked?: boolean };
+        content_url?: string;
+        data?: unknown;
+      };
+      if (!json.success || json.chapter?.locked) {
+        throw createPluginError(
+          json.code === 'CHAPTER_LOCKED' || json.chapter?.locked
+            ? 'Chapter ini terkunci login/VIP di WTR-Lab.'
+            : json.error || PluginError.EmptyContent,
+          { url: this.resolveUrl(chapterPath, false) },
+        );
+      }
+      let data = json.data as
+        | { data?: { body?: string[]; glossary_data?: { terms?: string[][] } } }
+        | undefined;
+      if (!data && json.content_url) {
+        const contentRes = await fetchApi(
+          json.content_url.startsWith('http')
+            ? json.content_url
+            : `${this.site.replace(/\/$/, '')}${json.content_url}`,
+        );
+        checkResponse(contentRes);
+        const contentJson = (await contentRes.json()) as {
+          success?: boolean;
+          data?: typeof data;
+        };
+        data = contentJson.data;
+      }
+      const inner = data?.data;
+      const terms = inner?.glossary_data?.terms || [];
+      const lines = (inner?.body || [])
+        .map(line =>
+          line
+            .replace(/※(\d+)[⛬〓]/g, (_, n: string) => {
+              const term = terms[parseInt(n, 10)];
+              return term?.[0] || '';
+            })
+            .trim(),
+        )
+        .filter(Boolean);
+      if (lines.length) {
+        const escape = (s: string) =>
+          s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const title = json.chapter?.title?.trim();
+        const parts = title ? [`<p><b>${escape(title)}</b></p>`] : [];
+        return parts
+          .concat(lines.map(line => `<p>${escape(line)}</p>`))
+          .join('\n');
+      }
     }
-    const escape = (s: string) =>
-      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    return lines.map(line => `<p>${escape(line)}</p>`).join('\n');
+    throw createPluginError(PluginError.EmptyContent, {
+      url: this.resolveUrl(chapterPath, false),
+    });
   }
 
   resolveUrl = (path: string, _isNovel?: boolean): string => {
