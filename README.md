@@ -27,3 +27,8 @@ Manifest `.dist/plugins.min.json` juga memuat plugin-plugin Indonesia dari
 `THIRD_PARTY_NOTICES.md`) yang file JS-nya disalin ke repository ini
 (`.js/src/plugins/indonesian/`) supaya cukup pasang satu repository ini di
 LNReader. Ikon plugin tersebut masih menunjuk ke repository plugnovindo.
+
+- **Kakuyomu** (kakuyomu.jp) — novel web Jepang tanpa translate bawaan;
+  struktur meniru plugin resmi lnreader-plugins (MIT). Semua tampilan
+  diterjemahkan ja→id (judul, sinopsis, genre, judul bab, isi bab),
+  sinopsis diawali judul asli + penulis, bab dikelompokkan per 500.
