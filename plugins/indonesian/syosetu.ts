@@ -71,9 +71,45 @@ class SyosetuPlugin implements Plugin.PluginBase {
   name = 'Syosetu';
   icon = 'src/id/syosetu/icon.png';
   site = 'https://ncode.syosetu.com';
-  version = '1.0.0';
+  version = '1.0.1';
 
   private translationCache = new Map<string, string>();
+
+  /**
+   * Decode entitas HTML (&#39; &#x27; &quot; &amp; dll) jadi karakter asli.
+   * Body bab dari API situs menyimpan apostrof sebagai &#39; (kejadian
+   * Circle of Inevitability, 2026-12-15); tanpa decode, escape() di
+   * parseChapter mengubahnya jadi &amp;#39; dan tampil mentah di aplikasi,
+   * padahal di browser normal karena browser yang men-decode.
+   */
+  private decodeEntities(text: string): string {
+    if (!text || text.indexOf('&') === -1) return text || '';
+    const named: Record<string, string> = {
+      amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+      hellip: '…', mdash: '—', ndash: '–', lsquo: '‘', rsquo: '’',
+      ldquo: '“', rdquo: '”', laquo: '«', raquo: '»', copy: '©',
+      reg: '®', trade: '™', deg: '°', middot: '·', bull: '•',
+    };
+    return text.replace(
+      /&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z][a-zA-Z0-9]+);/g,
+      (whole, body: string) => {
+        if (body[0] === '#') {
+          const code =
+            body[1] === 'x' || body[1] === 'X'
+              ? parseInt(body.slice(2), 16)
+              : parseInt(body.slice(1), 10);
+          if (!code || code < 0 || code > 0x10ffff) return whole;
+          if (code <= 0xffff) return String.fromCharCode(code);
+          const c = code - 0x10000;
+          return String.fromCharCode(
+            0xd800 + (c >> 10),
+            0xdc00 + (c & 0x3ff),
+          );
+        }
+        return named[body] !== undefined ? named[body] : whole;
+      },
+    );
+  }
 
   filters = {
     order: {
@@ -288,7 +324,8 @@ class SyosetuPlugin implements Plugin.PluginBase {
     };
   }
 
-  private async translateToIndonesian(lines: string[]): Promise<string[]> {
+  private async translateToIndonesian(rawLines: string[]): Promise<string[]> {
+    const lines = rawLines.map(line => this.decodeEntities(line || ''));
     // Cache per sesi + dedupe: judul yang sama tidak diterjemahkan ulang.
     const missing: string[] = [];
     const seenMissing = new Set<string>();
@@ -316,12 +353,7 @@ class SyosetuPlugin implements Plugin.PluginBase {
     if (current.length) chunks.push(current);
 
     const clean = (t: string) =>
-      (t || '')
-        .replace(/\s?style=".*?"/g, '')
-        .replace(/&(nbsp|amp|quot|lt|gt);/g, (_, e: string) =>
-          e === 'nbsp' ? ' ' : e === 'amp' ? '&' : e === 'quot' ? '"' : e === 'lt' ? '<' : '>',
-        )
-        .trim();
+      this.decodeEntities((t || '').replace(/\s?style=".*?"/g, '')).trim();
     let nextChunk = 0;
     const worker = async () => {
       while (nextChunk < chunks.length) {
