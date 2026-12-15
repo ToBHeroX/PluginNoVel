@@ -71,7 +71,7 @@ class SyosetuPlugin implements Plugin.PluginBase {
   name = 'Syosetu';
   icon = 'src/id/syosetu/icon.png';
   site = 'https://ncode.syosetu.com';
-  version = '1.0.2';
+  version = '1.0.3';
 
   private translationCache = new Map<string, string>();
 
@@ -225,7 +225,7 @@ class SyosetuPlugin implements Plugin.PluginBase {
         path: `/${ncode}/${no}/`,
         chapterNumber: no,
         releaseTime: dm ? `${dm[1]}-${dm[2]}-${dm[3]}` : undefined,
-        page: `${Math.floor((no - 1) / 500) + 1}`, // page angka murni (lihat wtr-lab)
+        // tanpa `page`: page = paginasi sumber di LNReader (lihat wtr-lab)
       });
     });
     let lastPage = 1;
@@ -261,7 +261,7 @@ class SyosetuPlugin implements Plugin.PluginBase {
     let chapters: Plugin.ChapterItem[] = [];
     if (Number(row.noveltype) === 2) {
       chapters = [
-        { name, path: `/${ncode}/`, chapterNumber: 1, page: '1' },
+        { name, path: `/${ncode}/`, chapterNumber: 1 },
       ];
     } else {
       const res = await fetchApi(`${this.site}/${ncode}/`);

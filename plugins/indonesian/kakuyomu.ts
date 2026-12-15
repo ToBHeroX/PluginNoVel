@@ -64,7 +64,7 @@ class KakuyomuPlugin implements Plugin.PluginBase {
   name = 'Kakuyomu';
   icon = 'src/id/kakuyomu/icon.png';
   site = 'https://kakuyomu.jp';
-  version = '1.0.3';
+  version = '1.0.4';
 
   private translationCache = new Map<string, string>();
 
@@ -267,7 +267,6 @@ class KakuyomuPlugin implements Plugin.PluginBase {
     });
 
     const chapters: Plugin.ChapterItem[] = ordered.map((item, i) => {
-      const start = Math.floor(i / 500) * 500 + 1;
       return {
         name: item.chapter?.title
           ? `${item.chapter.title} - ${item.episode.title || ''}`.trim()
@@ -277,7 +276,8 @@ class KakuyomuPlugin implements Plugin.PluginBase {
         releaseTime: item.episode.publishedAt
           ? new Date(item.episode.publishedAt).toISOString().slice(0, 10)
           : undefined,
-        page: `${Math.floor((start - 1) / 500) + 1}`, // page angka murni (lihat wtr-lab)
+        // tanpa `page`: page = paginasi sumber di LNReader, grup page
+        // membuat infinite scroll kembali ke bab 1 (lihat wtr-lab)
       };
     });
 

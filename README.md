@@ -19,7 +19,7 @@ Aktifkan bahasa Indonesia di pengaturan plugin bila plugin tidak muncul.
   manifest di `.dist/plugins.min.json`.
 
 WTR-Lab: semua tampilan bahasa Indonesia (judul, sinopsis, genre, judul bab,
-isi bab), sinopsis diawali judul asli + penulis, bab dikelompokkan per 500.
+isi bab), sinopsis diawali judul asli + penulis.
 Chapter terkunci login/VIP tidak dibuka.
 
 Manifest `.dist/plugins.min.json` juga memuat plugin-plugin Indonesia dari
@@ -31,9 +31,9 @@ LNReader. Ikon plugin tersebut masih menunjuk ke repository plugnovindo.
 - **Kakuyomu** (kakuyomu.jp) — novel web Jepang tanpa translate bawaan;
   struktur meniru plugin resmi lnreader-plugins (MIT). Semua tampilan
   diterjemahkan ja→id (judul, sinopsis, genre, judul bab, isi bab),
-  sinopsis diawali judul asli + penulis, bab dikelompokkan per 500.
+  sinopsis diawali judul asli + penulis.
 
 - **Syosetu** (syosetu.com / ncode.syosetu.com) — novel web Jepang;
   metadata dari API resmi Syosetu, daftar/isi bab dari ncode.syosetu.com,
   sampul og:image resmi karya. Semua tampilan diterjemahkan ja→id,
-  sinopsis diawali judul asli + penulis, bab dikelompokkan per 500.
+  sinopsis diawali judul asli + penulis.

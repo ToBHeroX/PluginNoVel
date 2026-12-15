@@ -71,7 +71,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
   name = 'WTR-Lab';
   icon = 'src/id/wtr-lab/icon.png';
   site = 'https://wtr-lab.com/';
-  version = '1.0.10';
+  version = '1.0.11';
 
   private translationCache = new Map<string, string>();
 
@@ -303,19 +303,23 @@ class WtrLabPlugin implements Plugin.PluginBase {
         };
         chapters = (json.chapters || [])
           .filter(ch => ch.order)
-          .map(ch => {
-            const start = Math.floor((ch.order - 1) / 500) * 500 + 1;
-            return {
-              name: (ch.title || `Chapter ${ch.order}`).trim(),
-              path: `${basePath}/chapter-${ch.order}`,
-              chapterNumber: ch.order,
-              releaseTime: ch.updated_at
-                ? ch.updated_at.slice(0, 10)
-                : undefined,
-              // Kelompokkan per 500 chapter supaya daftar tidak scroll panjang.
-              page: `${Math.floor((start - 1) / 500) + 1}`, // page harus angka murni: LNReader membandingkan castInt(page); label 'Bab 1-500' membuat bab berikutnya selalu kembali ke bab 1
-            };
-          });
+          .sort((a, b) => a.order - b.order)
+          .map(ch => ({
+            name: (ch.title || `Chapter ${ch.order}`).trim(),
+            path: `${basePath}/chapter-${ch.order}`,
+            chapterNumber: ch.order,
+            releaseTime: ch.updated_at
+              ? ch.updated_at.slice(0, 10)
+              : undefined,
+            // JANGAN set `page`: di LNReader `page` adalah paginasi sumber
+            // (parsePage/totalPages), bukan pengelompokan tampilan.
+            // getNextChapter membandingkan castInt(page) + position;
+            // label/grup page membuat infinite scroll kembali ke bab 1
+            // (kejadian 2026-12-15, masih terjadi sesudah page dibuat
+            // angka karena baris lama di database HP belum terganti).
+            // Tanpa page semua bab page '1' dan urutan murni position
+            // (= indeks array ini), jadi bab berikutnya selalu benar.
+          }));
       } catch {
         chapters = [];
       }
@@ -326,12 +330,11 @@ class WtrLabPlugin implements Plugin.PluginBase {
         ? parseInt(countMatch[1].replace(/[.,]/g, ''), 10)
         : 0;
       for (let i = 1; i <= total; i++) {
-        const start = Math.floor((i - 1) / 500) * 500 + 1;
         chapters.push({
           name: `Bab ${i}`,
           path: `${basePath}/chapter-${i}`,
           chapterNumber: i,
-          page: `${Math.floor((start - 1) / 500) + 1}`, // page harus angka murni: LNReader membandingkan castInt(page); label 'Bab 1-500' membuat bab berikutnya selalu kembali ke bab 1
+          // tanpa `page`, lihat catatan di atas
         });
       }
     }
