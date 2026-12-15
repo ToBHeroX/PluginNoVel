@@ -71,7 +71,9 @@ class WtrLabPlugin implements Plugin.PluginBase {
   name = 'WTR-Lab';
   icon = 'src/id/wtr-lab/icon.png';
   site = 'https://wtr-lab.com/';
-  version = '1.0.5';
+  version = '1.0.6';
+
+  private translationCache = new Map<string, string>();
 
   filters = {
     sort: {
@@ -82,7 +84,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
         { label: 'Paling dilihat', value: 'view' },
         { label: 'Terbaru diperbarui', value: 'date' },
         { label: 'Pembaca terbanyak', value: 'reader' },
-        { label: 'Chapter terbanyak', value: 'chapter' },
+        { label: 'Bab terbanyak', value: 'chapter' },
         { label: 'Nama A-Z', value: 'name' },
       ],
     },
@@ -92,8 +94,8 @@ class WtrLabPlugin implements Plugin.PluginBase {
       type: FilterTypes.Picker,
       options: [
         { label: 'Semua', value: 'all' },
-        { label: 'Ongoing', value: 'ongoing' },
-        { label: 'Completed', value: 'completed' },
+        { label: 'Berjalan', value: 'ongoing' },
+        { label: 'Tamat', value: 'completed' },
       ],
     },
   } satisfies Filters;
@@ -156,7 +158,10 @@ class WtrLabPlugin implements Plugin.PluginBase {
       `${this.site}id/novel-list?page=${pageNo}` +
       `&orderBy=${sort}&order=${sort === 'name' ? 'asc' : 'desc'}` +
       `&status=${status}`;
-    return this.parseNovelList(await this.fetchHtml(url));
+    const novels = this.parseNovelList(await this.fetchHtml(url));
+    const names = await this.translateToIndonesian(novels.map(n => n.name));
+    novels.forEach((novel, i) => (novel.name = names[i] || novel.name));
+    return novels;
   }
 
   async searchNovels(
@@ -178,7 +183,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
         data?: { title?: string; image?: string };
       }>;
     };
-    return (json.data || [])
+    const novels = (json.data || [])
       // URL novel memakai raw_id, bukan id serie: /id/novel/{raw_id}/{slug}.
       // Memakai id membuat novel lain yang terbuka (redirect situs).
       .filter(item => (item.raw_id || item.id) && item.slug && item.data?.title)
@@ -187,6 +192,9 @@ class WtrLabPlugin implements Plugin.PluginBase {
         path: `/id/novel/${item.raw_id || item.id}/${item.slug}`,
         cover: item.data?.image || '',
       }));
+    const names = await this.translateToIndonesian(novels.map(n => n.name));
+    novels.forEach((novel, i) => (novel.name = names[i] || novel.name));
+    return novels;
   }
 
   async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
@@ -269,7 +277,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
                 ? ch.updated_at.slice(0, 10)
                 : undefined,
               // Kelompokkan per 500 chapter supaya daftar tidak scroll panjang.
-              page: `Chapter ${start}-${start + 499}`,
+              page: `Bab ${start}-${start + 499}`,
             };
           });
       } catch {
@@ -284,22 +292,51 @@ class WtrLabPlugin implements Plugin.PluginBase {
       for (let i = 1; i <= total; i++) {
         const start = Math.floor((i - 1) / 500) * 500 + 1;
         chapters.push({
-          name: `Chapter ${i}`,
+          name: `Bab ${i}`,
           path: `${basePath}/chapter-${i}`,
           chapterNumber: i,
-          page: `Chapter ${start}-${start + 499}`,
+          page: `Bab ${start}-${start + 499}`,
         });
       }
     }
 
+    // Semua tampilan bahasa Indonesia: nama, sinopsis, genre, judul bab
+    // diterjemahkan batch (genre pakai kamus lokal, sisanya mekanisme web).
+    const genreId: Record<string, string> = {
+      action: 'Aksi', adventure: 'Petualangan', comedy: 'Komedi',
+      drama: 'Drama', fantasy: 'Fantasi', harem: 'Harem',
+      'martial-arts': 'Seni Bela Diri', xianxia: 'Xianxia',
+      xuanhuan: 'Xuanhuan', wuxia: 'Wuxia', romance: 'Romansa',
+      horror: 'Horor', mystery: 'Misteri', 'sci-fi': 'Fiksi Ilmiah',
+      historical: 'Sejarah', 'slice-of-life': 'Kehidupan Sehari-hari',
+      supernatural: 'Supernatural', tragedy: 'Tragedi',
+      psychological: 'Psikologis', school: 'Sekolah', game: 'Permainan',
+      military: 'Militer', urban: 'Perkotaan', reincarnation: 'Reinkarnasi',
+      system: 'Sistem', cultivation: 'Kultivasi', mecha: 'Mecha',
+      apocalypse: 'Kiamat', business: 'Bisnis', sports: 'Olahraga',
+    };
+    const summaryParas = summary ? summary.split('\n\n') : [];
+    const batch = [name, ...summaryParas, ...chapters.map(ch => ch.name)];
+    const translatedBatch = await this.translateToIndonesian(batch);
+    const nameId = translatedBatch[0] || name;
+    const summaryId = summaryParas.length
+      ? translatedBatch.slice(1, 1 + summaryParas.length).join('\n\n')
+      : summary;
+    chapters.forEach((ch, i) => {
+      ch.name = translatedBatch[1 + summaryParas.length + i] || ch.name;
+    });
+    const genresId = genreList
+      .map(g => genreId[g] || g.replace(/-/g, ' '))
+      .join(',');
+
     return {
       path: novelPath,
-      name,
+      name: nameId,
       cover: cover.startsWith('http') ? cover : cover ? `${this.site.replace(/\/$/, "")}${cover}` : '',
       author,
-      summary,
+      summary: summaryId,
       status,
-      genres: genreList.join(','),
+      genres: genresId,
       chapters,
     };
   }
@@ -314,11 +351,23 @@ class WtrLabPlugin implements Plugin.PluginBase {
    * Gagal terjemah -> kembalikan teks Inggris apa adanya.
    */
   private async translateToIndonesian(lines: string[]): Promise<string[]> {
+    // Cache per sesi + dedupe: judul yang sama tidak diterjemahkan ulang.
+    const missing: string[] = [];
+    const seenMissing = new Set<string>();
+    for (const line of lines) {
+      if (line && !this.translationCache.has(line) && !seenMissing.has(line)) {
+        seenMissing.add(line);
+        missing.push(line);
+      }
+    }
+    // Batch besar (judul bab bisa ribuan): chunk ~6000 karakter / 200 baris,
+    // maks 4 permintaan bersamaan. Chunk yang gagal dibiarkan Inggris,
+    // chunk lain tetap diterjemahkan.
     const chunks: string[][] = [];
     let current: string[] = [];
     let size = 0;
-    for (const line of lines) {
-      if (size + line.length > 1800 && current.length) {
+    for (const line of missing) {
+      if ((size + line.length > 6000 || current.length >= 200) && current.length) {
         chunks.push(current);
         current = [];
         size = 0;
@@ -328,38 +377,47 @@ class WtrLabPlugin implements Plugin.PluginBase {
     }
     if (current.length) chunks.push(current);
 
-    const out: string[] = [];
-    for (const chunk of chunks) {
-      try {
-        const res = await fetchApi(
-          'https://translate-pa.googleapis.com/v1/translateHtml',
-          {
-            method: 'POST',
-            headers: {
-              'content-type': 'application/json+protobuf',
-              'X-Goog-API-Key': 'AIzaSyATBXajvzQLTDHEQbcpq0Ihe0vWDHmO520',
+    const clean = (t: string) =>
+      (t || '')
+        .replace(/\s?style=".*?"/g, '')
+        .replace(/&(nbsp|amp|quot|lt|gt);/g, (_, e: string) =>
+          e === 'nbsp' ? ' ' : e === 'amp' ? '&' : e === 'quot' ? '"' : e === 'lt' ? '<' : '>',
+        )
+        .trim();
+    let nextChunk = 0;
+    const worker = async () => {
+      while (nextChunk < chunks.length) {
+        const chunk = chunks[nextChunk++];
+        try {
+          const res = await fetchApi(
+            'https://translate-pa.googleapis.com/v1/translateHtml',
+            {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json+protobuf',
+                'X-Goog-API-Key': 'AIzaSyATBXajvzQLTDHEQbcpq0Ihe0vWDHmO520',
+              },
+              body: JSON.stringify([[chunk, 'en', 'id'], 'te_lib']),
             },
-            body: JSON.stringify([[chunk, 'en', 'id'], 'te_lib']),
-          },
-        );
-        const json = (await res.json()) as unknown[];
-        const translated = Array.isArray(json?.[0]) ? (json[0] as string[]) : null;
-        if (!translated || translated.length !== chunk.length) return lines;
-        for (const t of translated) {
-          out.push(
-            (t || '')
-              .replace(/\s?style=".*?"/g, '')
-              .replace(/&(nbsp|amp|quot|lt|gt);/g, (_, e: string) =>
-                e === 'nbsp' ? ' ' : e === 'amp' ? '&' : e === 'quot' ? '"' : e === 'lt' ? '<' : '>',
-              )
-              .trim(),
           );
+          const json = (await res.json()) as unknown[];
+          const translated = Array.isArray(json?.[0])
+            ? (json[0] as string[])
+            : null;
+          if (translated && translated.length === chunk.length) {
+            chunk.forEach((line, i) =>
+              this.translationCache.set(line, clean(translated[i]) || line),
+            );
+          }
+        } catch {
+          // biarkan chunk ini bahasa Inggris
         }
-      } catch {
-        return lines;
       }
-    }
-    return out.length === lines.length ? out : lines;
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(4, chunks.length) }, () => worker()),
+    );
+    return lines.map(line => this.translationCache.get(line) || line);
   }
 
   async parseChapter(chapterPath: string): Promise<string> {

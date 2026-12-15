@@ -20,3 +20,7 @@ Aktifkan bahasa Indonesia di pengaturan plugin bila plugin tidak muncul.
 
 Catatan: pencarian belum terverifikasi, judul chapter generik "Chapter N",
 chapter terkunci login/VIP tidak dibuka.
+
+Manifest `.dist/plugins.min.json` juga memuat entri plugin-plugin
+[plugnovindo](https://github.com/rickyond/plugnovindo) (URL JS menunjuk ke
+repository mereka) supaya cukup pasang satu repository ini di LNReader.
