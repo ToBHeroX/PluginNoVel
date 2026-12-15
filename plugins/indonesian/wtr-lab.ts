@@ -71,7 +71,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
   name = 'WTR-Lab';
   icon = 'src/id/wtr-lab/icon.png';
   site = 'https://wtr-lab.com/';
-  version = '1.0.11';
+  version = '1.0.12';
 
   private translationCache = new Map<string, string>();
 
@@ -235,7 +235,19 @@ class WtrLabPlugin implements Plugin.PluginBase {
 
   async parseNovel(novelPath: string): Promise<Plugin.SourceNovel> {
     const url = this.resolveUrl(novelPath, true);
-    const body = await this.fetchHtml(url);
+    // Halaman novel bisa kena Security Check per-IP. JANGAN gagal total:
+    // kalau parseNovel melempar error, refresh novel di LNReader batal dan
+    // baris bab lama di database HP (page label grup lama) tidak pernah
+    // terganti, sehingga bab berikutnya selalu kembali ke bab 1
+    // (kejadian 2026-12-15 sesudah 1.0.11). Daftar bab diambil dari API
+    // /api/chapters yang terpisah, jadi tetap kembalikan bab-babnya
+    // dengan metadata seadanya supaya refresh berhasil dan meng-upsert.
+    let body = '';
+    try {
+      body = await this.fetchHtml(url);
+    } catch {
+      body = '';
+    }
     const $ = parseHTML(body);
 
     const name =
@@ -244,6 +256,11 @@ class WtrLabPlugin implements Plugin.PluginBase {
         .replace(/^Read\s+/i, '')
         .replace(/\s+RAW Indonesia Translation.*$/i, '')
         .trim() ||
+      // Halaman gagal diambil (security check): nama dari slug path,
+      // jangan 'Tanpa Judul' supaya refresh tidak merusak nama novel.
+      (novelPath.match(/\/novel\/\d+\/([^/]+)/) || [])[1]
+        ?.replace(/-/g, ' ')
+        .replace(/\b\w/g, c => c.toUpperCase()) ||
       'Tanpa Judul';
     const cover =
       $('meta[property="og:image"]').attr('content')?.trim() ||
@@ -308,6 +325,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
             name: (ch.title || `Chapter ${ch.order}`).trim(),
             path: `${basePath}/chapter-${ch.order}`,
             chapterNumber: ch.order,
+            page: '1',
             releaseTime: ch.updated_at
               ? ch.updated_at.slice(0, 10)
               : undefined,
@@ -334,7 +352,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
           name: `Bab ${i}`,
           path: `${basePath}/chapter-${i}`,
           chapterNumber: i,
-          // tanpa `page`, lihat catatan di atas
+          page: '1',
         });
       }
     }
