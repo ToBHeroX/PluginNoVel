@@ -71,7 +71,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
   name = 'WTR-Lab';
   icon = 'src/id/wtr-lab/icon.png';
   site = 'https://wtr-lab.com/';
-  version = '1.0.6';
+  version = '1.0.7';
 
   private translationCache = new Map<string, string>();
 
@@ -319,9 +319,20 @@ class WtrLabPlugin implements Plugin.PluginBase {
     const batch = [name, ...summaryParas, ...chapters.map(ch => ch.name)];
     const translatedBatch = await this.translateToIndonesian(batch);
     const nameId = translatedBatch[0] || name;
-    const summaryId = summaryParas.length
+    const summaryBody = summaryParas.length
       ? translatedBatch.slice(1, 1 + summaryParas.length).join('\n\n')
       : summary;
+    // Judul asli (raw) + penulis di atas sinopsis, biar tahu raw-nya
+    // walau semua tampilan lain bahasa Indonesia.
+    const summaryHeader = [
+      `Judul asli: ${name}`,
+      author ? `Penulis: ${author}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const summaryId = summaryBody
+      ? `${summaryHeader}\n\n${summaryBody}`
+      : summaryHeader;
     chapters.forEach((ch, i) => {
       ch.name = translatedBatch[1 + summaryParas.length + i] || ch.name;
     });
