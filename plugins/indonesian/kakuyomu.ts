@@ -1,54 +1,175 @@
 import { load as parseHTML } from 'cheerio';
-import { fetchApi } from '@libs/fetch';
+import { fetchApi, fetchViaWebview } from '@libs/fetch';
 import { Plugin } from '@/types/plugin';
 import { Filters, FilterTypes } from '@libs/filterInputs';
 import { NovelStatus } from '@libs/novelStatus';
 // @libs/pluginError tidak selalu disediakan runtime LNReader (plugnovindo
-// membundel fallback-nya); pakai punya aplikasi bila ada, selain itu fallback
-// lokal ini supaya require tidak melempar error saat plugin diinstall.
+// membundel fallback-nya); pakai punya aplikasi bila bentuknya lengkap,
+// selain itu fallback lokal ini supaya require tidak melempar error saat
+// plugin diinstall. Runtime Chimahon mengembalikan {} untuk modul tak
+// dikenal (truthy), jadi validasi bentuknya, jangan cuma cek truthy:
+// lib yang tidak punya assertNoChallenge/isChallengeHtml juga ditolak,
+// karena destructure-nya akan jadi undefined dan crash saat dipanggil.
 const pluginErrorFallback = {
   PluginError: {
     Captcha: 'Captcha error, please open in webview',
     Cloudflare: 'Cloudflare is blocking requests. Try again later.',
     RateLimited: 'Too many requests (429). Please try again later.',
-    NotFound: 'Content not found (404), it may have been removed from this source.',
+    NotFound:
+      'Content not found (404), it may have been removed from this source.',
+    NovelNotFound:
+      'Novel not found (404), it may have been removed from this source.',
+    ChapterNotFound:
+      'Chapter not found (404), it may have been removed from this source.',
+    AuthRequired: 'Authentication required. Please log in via WebView.',
     EmptyContent: 'No readable content was found.',
+    InvalidResponse: 'Invalid response from source.',
     NetworkError: 'Could not reach site, please try to open in webview.',
   } as Record<string, string>,
-  createPluginError: (code: string, opts?: { url?: string }) => {
-    const err = new Error(code) as Error & { code?: string; url?: string };
+  createPluginError: (
+    code: string,
+    opts?: { url?: string; message?: string; status?: number },
+  ) => {
+    // code tetap kode bertipe yang dikenali aplikasi (Captcha/Cloudflare
+    // memicu tawaran "Open in WebView"), message boleh bahasa Indonesia.
+    const err = new Error(opts?.message || code) as Error & {
+      code?: string;
+      url?: string;
+      status?: number;
+    };
     err.name = 'PluginError';
     err.code = code;
+    if (opts?.status !== undefined) err.status = opts.status;
     if (opts?.url) err.url = opts.url;
     return err;
   },
   checkResponse: (
     res: { ok: boolean; status: number; url?: string },
-    opts?: { search?: boolean },
+    opts?: { search?: boolean; notFoundCode?: string; message?: string },
   ) => {
     if (res.ok || (opts?.search && res.status === 404)) return res;
+    if (res.status === 404 && opts?.notFoundCode) {
+      throw pluginErrorFallback.createPluginError(opts.notFoundCode, {
+        status: res.status,
+        message: opts.message,
+        url: res.url,
+      });
+    }
     const code =
-      res.status === 403 || res.status === 503
-        ? pluginErrorFallback.PluginError.Cloudflare
-        : res.status === 429
-          ? pluginErrorFallback.PluginError.RateLimited
-          : res.status === 404
-            ? pluginErrorFallback.PluginError.NotFound
-            : pluginErrorFallback.PluginError.NetworkError;
-    throw pluginErrorFallback.createPluginError(code, { url: res.url });
+      res.status === 401
+        ? pluginErrorFallback.PluginError.AuthRequired
+        : res.status === 403 || res.status === 503
+          ? pluginErrorFallback.PluginError.Cloudflare
+          : res.status === 429
+            ? pluginErrorFallback.PluginError.RateLimited
+            : res.status === 404
+              ? pluginErrorFallback.PluginError.NotFound
+              : pluginErrorFallback.PluginError.NetworkError;
+    throw pluginErrorFallback.createPluginError(code, {
+      status: res.status,
+      message: opts?.message,
+      url: res.url,
+    });
+  },
+  // Deteksi halaman tantangan (pola plugnovindo): judul halaman tantangan
+  // Cloudflare, penanda _cf_chl_opt, frasa Security Check khas WTR-Lab,
+  // judul 403/Access Denied, atau redirect ke domain lain (mis. login).
+  // Kata "captcha"/"cloudflare" di isi bab TIDAK dihitung, supaya bab yang
+  // kebetulan membahasnya tidak dikira tantangan.
+  isChallengeHtml: (
+    html: string,
+    requestedUrl?: string,
+    finalUrl?: string,
+  ): boolean => {
+    const body = html || '';
+    const registrable = (u?: string): string => {
+      const m = (u || '').match(/^https?:\/\/([^/?#]+)/i);
+      if (!m) return '';
+      const host = m[1].toLowerCase().replace(/^www\./, '');
+      const parts = host.split('.');
+      return parts.length > 1 ? parts.slice(1).join('.') : host;
+    };
+    if (requestedUrl && finalUrl) {
+      const a = registrable(requestedUrl);
+      const b = registrable(finalUrl);
+      if (a && b && a !== b) return true;
+    }
+    const titleMatch = body.match(/<title[^>]*>([^<]*)<\/title>/i);
+    const title = titleMatch ? titleMatch[1].trim().toLowerCase() : '';
+    const challengeTitles = [
+      'bot verification',
+      'you are being redirected...',
+      'un instant...',
+      'one moment...',
+      'just a moment...',
+      'redirecting...',
+      'attention required! | cloudflare',
+      '403 forbidden',
+      'access denied',
+    ];
+    if (title && (challengeTitles.indexOf(title) !== -1 || /\bcloudflare\b/.test(title)))
+      return true;
+    return /_cf_chl_opt|Performing security verification|Enable JavaScript and cookies to continue|security check required|unusual reading activity/i.test(
+      body,
+    );
+  },
+  assertNoChallenge: (
+    html: string,
+    requestedUrl?: string,
+    finalUrl?: string,
+    message?: string,
+  ) => {
+    if (/^https?:\/\/(?:play\.google\.com|apps\.apple\.com)(?:[/?#]|$)/i.test(finalUrl || ''))
+      throw pluginErrorFallback.createPluginError(
+        pluginErrorFallback.PluginError.InvalidResponse,
+        {
+          message:
+            message ||
+            'Situs mengalihkan ke toko aplikasi; konten tidak tersedia di web.',
+          url: finalUrl,
+        },
+      );
+    if (pluginErrorFallback.isChallengeHtml(html, requestedUrl, finalUrl))
+      throw pluginErrorFallback.createPluginError(
+        pluginErrorFallback.PluginError.Captcha,
+        { status: 403, message, url: finalUrl || requestedUrl },
+      );
   },
 };
-let pluginErrorLib = pluginErrorFallback;
+let pluginErrorLib: any = pluginErrorFallback;
 try {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  // Runtime Chimahon mengembalikan {} untuk modul tak dikenal (truthy),
-  // jadi validasi bentuknya, jangan cuma cek truthy.
   const lib = require('@libs/pluginError');
-  pluginErrorLib = lib && lib.checkResponse ? lib : pluginErrorFallback;
+  pluginErrorLib =
+    lib &&
+    lib.checkResponse &&
+    lib.createPluginError &&
+    lib.PluginError &&
+    lib.assertNoChallenge &&
+    lib.isChallengeHtml
+      ? lib
+      : pluginErrorFallback;
 } catch {
   pluginErrorLib = pluginErrorFallback;
 }
-const { checkResponse, PluginError, createPluginError } = pluginErrorLib;
+const PluginError = pluginErrorLib.PluginError;
+// Panggil lewat objek lib (bukan destructure) supaya `this` di dalam
+// implementasi runtime tidak hilang.
+const checkResponse = (res: any, opts?: any) =>
+  pluginErrorLib.checkResponse(res, opts);
+const createPluginError = (code: string, opts?: any) =>
+  pluginErrorLib.createPluginError(code, opts);
+const assertNoChallenge = (
+  html: string,
+  requestedUrl?: string,
+  finalUrl?: string,
+  message?: string,
+) => pluginErrorLib.assertNoChallenge(html, requestedUrl, finalUrl, message);
+const isChallengeHtml = (
+  html: string,
+  requestedUrl?: string,
+  finalUrl?: string,
+): boolean => pluginErrorLib.isChallengeHtml(html, requestedUrl, finalUrl);
 
 
 /**
@@ -67,7 +188,7 @@ class KakuyomuPlugin implements Plugin.PluginBase {
   name = 'Kakuyomu';
   icon = 'src/id/kakuyomu/icon.png';
   site = 'https://kakuyomu.jp';
-  version = '1.0.5';
+  version = '1.0.6';
 
   private translationCache = new Map<string, string>();
 
@@ -142,10 +263,71 @@ class KakuyomuPlugin implements Plugin.PluginBase {
     },
   } satisfies Filters;
 
+  /**
+   * Cadangan WebView tersembunyi (pola plugnovindo): hanya dipanggil bila
+   * fetch biasa kena Captcha/Cloudflare. UA Chrome Android biasa, bukan UA
+   * WebView bawaan ("; wv)") yang diperlakukan Cloudflare lebih keras.
+   * Guard typeof: runtime Chimahon tidak menyediakan fetchViaWebview,
+   * di sana fungsi ini diam-diam mengembalikan undefined (tidak crash)
+   * dan pemanggil melempar error bertipe seperti sebelumnya.
+   */
+  private async fetchViaWebviewHtml(
+    url: string,
+    waitForSelector: string,
+  ): Promise<string | undefined> {
+    if (typeof fetchViaWebview !== 'function') return undefined;
+    try {
+      const result: any = await fetchViaWebview(url, {
+        waitForSelector,
+        timeoutMs: 20000,
+        settleMs: 1500,
+        userAgent:
+          'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 ' +
+          '(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+      });
+      const html = result && result.html;
+      if (html && !isChallengeHtml(html, url, url)) return html;
+    } catch {
+      // WebView gagal/timeout: biarkan pemanggil melempar error aslinya.
+    }
+    return undefined;
+  }
+
+  /**
+   * Satu pintu fetch HTML: fetchApi -> assertNoChallenge -> checkResponse;
+   * bila error Captcha/Cloudflare, coba fetchViaWebview sekali, lalu
+   * parsing lanjut dari HTML WebView (data __NEXT_DATA__ ikut terbawa).
+   * Bila tetap gagal, lempar error bertipe Captcha/Cloudflare dengan
+   * pesan Indonesia supaya aplikasi menawarkan "Open in WebView".
+   * Sebelumnya halaman tantangan 200 lolos sebagai daftar kosong /
+   * EmptyContent generik tanpa tawaran WebView.
+   */
   private async fetchHtml(url: string, isSearch = false): Promise<string> {
-    const res = await fetchApi(url);
-    checkResponse(res, { search: isSearch });
-    return await res.text();
+    try {
+      const res = await fetchApi(url);
+      const body = await res.text();
+      assertNoChallenge(body, url, res.url);
+      checkResponse(res, { search: isSearch });
+      return body;
+    } catch (e: any) {
+      const code = e && e.code;
+      if (code === PluginError.Captcha || code === PluginError.Cloudflare) {
+        const html = await this.fetchViaWebviewHtml(
+          url,
+          '#__NEXT_DATA__, .widget-episodeBody',
+        );
+        if (html) return html;
+        throw createPluginError(code, {
+          status: (e && e.status) || 403,
+          url,
+          message:
+            'Kakuyomu meminta verifikasi / memblokir permintaan plugin. ' +
+            'Buka halaman ini lewat WebView, selesaikan tantangannya, lalu coba lagi. ' +
+            'Kalau masih gagal, tunggu sebentar atau ganti jaringan.',
+        });
+      }
+      throw e;
+    }
   }
 
   private apolloState(body: string): Record<string, any> {
@@ -212,6 +394,11 @@ class KakuyomuPlugin implements Plugin.PluginBase {
     let url = `${this.site}/search?q=${encodeURIComponent(searchTerm.trim())}`;
     if (pageNo > 1) url += `&page=${pageNo}`;
     const body = await this.fetchHtml(url, true);
+    // Kata kunci tanpa hasil: halaman menampilkan "小説は見つかりません
+    // でした" tapi Apollo state tetap berisi karya rekomendasi, yang
+    // sebelumnya dikembalikan seolah hasil pencarian (kata acak pun
+    // dapat 20 novel tak relevan, terbukti 2026-12-18).
+    if (body.indexOf('小説は見つかりませんでした') !== -1) return [];
     const state = this.apolloState(body);
     const novels = Object.values(state)
       .filter((v: any) => v?.__typename === 'Work' && v.id && v.title)
