@@ -38,6 +38,24 @@ LNReader. Ikon plugin tersebut masih menunjuk ke repository plugnovindo.
   sampul og:image resmi karya. Semua tampilan diterjemahkan ja→id,
   sinopsis diawali judul asli + penulis.
 
+- **Wattpad** (wattpad.com) — modifikasi sendiri dari plugin plugnovindo:
+  pencarian disaring/diurutkan ulang berdasarkan relevansi (hasil bahasa
+  Indonesia + semua bahasa, kata acak = 0 hasil), fallback WebView otomatis
+  bila kena verifikasi, cover dengan Referer anti-hotlink.
+
+Plugin salinan plugnovindo lainnya: Archives Novel, Baca Light Novel,
+IndoWebNovel, Kaori Translation, MGNovel (dengan patch lokal fallback
+WebView), NovelGo, NovelGratis, NovelID, NovelRingan, RanahNovel,
+SakuraNovel, Soafp Translation, WBNovel, Kaito Novel.
+Total 18 plugin dalam satu repository ini.
+
+## Sesudah update plugin
+
+Update plugin di LNReader, lalu **refresh halaman novelnya** (tarik ke
+bawah) supaya daftar bab lama di database diganti yang baru. Bila plugin
+meminta verifikasi, buka lewat WebView sekali, selesaikan tantangannya,
+lalu refresh lagi. Bab terkunci login/VIP/koin tidak dibuka.
+
 ## Cara pasang di Chimahon
 
 Repository yang sama bisa dipakai di Chimahon (Novel extensions →

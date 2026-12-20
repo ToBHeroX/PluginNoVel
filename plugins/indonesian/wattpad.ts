@@ -1,4 +1,4 @@
-import { fetchApi } from '@libs/fetch';
+import { fetchApi, fetchViaWebview } from '@libs/fetch';
 import { FilterTypes } from '@libs/filterInputs';
 import { NovelStatus } from '@libs/novelStatus';
 
@@ -23,11 +23,23 @@ try {
 } catch {
   pluginErrorLib = null;
 }
-if (!pluginErrorLib || !pluginErrorLib.checkResponse)
+// Lib host yang tidak punya isChallengeHtml juga ditolak (pola Kakuyomu):
+// destructure-nya akan jadi undefined dan crash saat fallback WebView
+// memeriksa halaman tantangan.
+if (
+  !pluginErrorLib ||
+  !pluginErrorLib.checkResponse ||
+  !pluginErrorLib.isChallengeHtml
+)
   pluginErrorLib = __pluginErrorFallback;
 const { sanitizeHtml } = sanitizeLib;
-const { assertNoChallenge, checkResponse, createPluginError, PluginError } =
-  pluginErrorLib;
+const {
+  assertNoChallenge,
+  checkResponse,
+  createPluginError,
+  isChallengeHtml,
+  PluginError,
+} = pluginErrorLib;
 
 /**
  * Wattpad (https://www.wattpad.com) — API publik /api/v3/stories.
@@ -68,7 +80,13 @@ class WattpadPlugin {
   name = 'Wattpad';
   icon = 'src/id/wattpad/icon.png?v=4';
   site = `${SITE}/`;
-  version = '1.0.5';
+  version = '1.0.6';
+
+  // Cover Wattpad anti-hotlink: aplikasi harus mengirim Referer situs
+  // saat memuat gambar (pola plugnovindo, mis. SakuraNovel).
+  imageRequestInit = {
+    headers: { Referer: 'https://www.wattpad.com/' },
+  };
 
   filters = {
     category: {
@@ -87,15 +105,153 @@ class WattpadPlugin {
     return `${SITE}/${path.replace(/^\/+/, '')}`;
   };
 
-  private async fetchJson(url: string): Promise<any> {
+  // --- Fallback WebView (pola Kakuyomu/plugnovindo) ---------------------
+  // Hanya jalan bila fetch biasa kena error bertipe Captcha/Cloudflare;
+  // perilaku normal tanpa tantangan tidak berubah sama sekali. Endpoint
+  // Wattpad adalah API JSON, jadi WebView atas URL API biasanya
+  // mengembalikan JSON terbungkus <pre>...</pre> di dalam HTML — itu
+  // diekstrak dan di-decode entitasnya sebelum JSON.parse. Halaman
+  // tantangan tidak pernah dikembalikan sebagai data: HTML WebView yang
+  // masih berupa tantangan ditolak isChallengeHtml, dan JSON hasil
+  // ekstraksi wajib lolos JSON.parse + berbentuk objek/array.
+  private webviewChain: Promise<any> = Promise.resolve();
+  private webviewOkAt = 0;
+  private webviewFailAt = 0;
+
+  private isChallengeError(e: any): boolean {
+    const code = e && e.code;
+    return code === PluginError.Captcha || code === PluginError.Cloudflare;
+  }
+
+  private challengeError(code: string, url: string, status?: number): any {
+    return createPluginError(code, {
+      status: status || 403,
+      url,
+      message:
+        'Wattpad meminta verifikasi / memblokir permintaan plugin. ' +
+        'Buka halaman ini lewat WebView, selesaikan tantangannya, lalu coba lagi. ' +
+        'Kalau masih gagal, tunggu sebentar atau ganti jaringan.',
+    });
+  }
+
+  /**
+   * Cadangan WebView tersembunyi: hanya dipanggil bila fetch biasa kena
+   * Captcha/Cloudflare. UA Chrome Android biasa, bukan UA WebView bawaan
+   * ("; wv)") yang diperlakukan Cloudflare lebih keras. Guard typeof:
+   * runtime Chimahon tidak menyediakan fetchViaWebview, di sana fungsi
+   * ini diam-diam mengembalikan undefined (tidak crash) dan pemanggil
+   * melempar error bertipe seperti sebelumnya. Panggilan diserialkan
+   * (search mengambil dua set hasil sekaligus) dan keberhasilan WebView
+   * <60 detik lalu dianggap cookie-nya masih segar, jadi pemanggil
+   * cukup mengulang fetchApi tanpa membuka WebView kedua. Kegagalan
+   * WebView juga di-cache 60 detik supaya search (dua set + rerun)
+   * tidak membuka WebView berurutan yang masing-masing bisa timeout.
+   */
+  private async fetchViaWebviewHtml(
+    url: string,
+    waitForSelector: string,
+  ): Promise<{ html?: string; freshCookie?: boolean }> {
+    if (typeof fetchViaWebview !== 'function') return {};
+    const run = async (): Promise<{ html?: string; freshCookie?: boolean }> => {
+      if (Date.now() - this.webviewFailAt < 60000) return {};
+      if (Date.now() - this.webviewOkAt < 60000) return { freshCookie: true };
+      try {
+        const result: any = await fetchViaWebview(url, {
+          waitForSelector,
+          timeoutMs: 20000,
+          settleMs: 1500,
+          userAgent:
+            'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 ' +
+            '(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+        });
+        const html = result && result.html;
+        if (html && !isChallengeHtml(html, url, url)) {
+          this.webviewOkAt = Date.now();
+          return { html };
+        }
+      } catch {
+        // WebView gagal/timeout: pemanggil melempar error Indonesianya.
+      }
+      // Gagal/timeout/masih halaman tantangan: cache 60 detik.
+      this.webviewFailAt = Date.now();
+      return {};
+    };
+    const queued = this.webviewChain.then(run, run);
+    this.webviewChain = queued.catch(() => undefined);
+    return queued;
+  }
+
+  /** Ekstrak JSON dari HTML WebView atas URL API (bungkus <pre>). */
+  private extractJsonFromWebviewHtml(html: string): any {
+    const pre = html.match(/<pre[^>]*>([\s\S]*?)<\/pre>/i);
+    let text = (pre ? pre[1] : html).trim();
+    if (!pre && text.charAt(0) !== '{' && text.charAt(0) !== '[') {
+      return undefined;
+    }
+    // Decode entitas yang ditambahkan serialisasi HTML; &amp; paling
+    // akhir supaya "&amp;lt;" tidak ter-decode dua kali jadi "<".
+    text = text
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#0*34;/g, '"')
+      .replace(/&#0*39;|&#x0*27;|&apos;/gi, "'")
+      .replace(/&amp;/g, '&');
+    try {
+      const data = JSON.parse(text);
+      return data && typeof data === 'object' ? data : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async fetchJsonOnce(
+    url: string,
+    notFound?: { statuses: number[]; code: string; url: string },
+  ): Promise<any> {
     const res = await fetchApi(url, { headers: { Accept: 'application/json' } });
     const text = await res.text();
+    if (notFound && notFound.statuses.indexOf(res.status) !== -1) {
+      throw createPluginError(notFound.code, {
+        status: res.status,
+        url: notFound.url,
+      });
+    }
     assertNoChallenge(text, url, res.url);
     checkResponse(res);
     try {
       return JSON.parse(text);
     } catch {
       throw createPluginError(PluginError.InvalidResponse, { url });
+    }
+  }
+
+  private async fetchJson(
+    url: string,
+    notFound?: { statuses: number[]; code: string; url: string },
+  ): Promise<any> {
+    try {
+      return await this.fetchJsonOnce(url, notFound);
+    } catch (e: any) {
+      if (!this.isChallengeError(e)) throw e;
+      const wv = await this.fetchViaWebviewHtml(url, 'pre');
+      if (wv.html) {
+        const data = this.extractJsonFromWebviewHtml(wv.html);
+        if (data !== undefined) return data;
+      }
+      if (wv.html || wv.freshCookie) {
+        // WebView lolos tantangan (cookie terbagi ke fetchApi) tapi JSON
+        // tidak terbaca dari HTML-nya: ulangi fetchApi sekali.
+        try {
+          return await this.fetchJsonOnce(url, notFound);
+        } catch (retryError: any) {
+          if (this.isChallengeError(retryError)) {
+            throw this.challengeError(retryError.code, url, retryError.status);
+          }
+          throw retryError;
+        }
+      }
+      throw this.challengeError(e.code, url, e.status);
     }
   }
 
@@ -302,22 +458,11 @@ class WattpadPlugin {
       throw createPluginError(PluginError.NovelNotFound, { url: path });
     }
     const url = `${API}/stories/${id}`;
-    const res = await fetchApi(url, { headers: { Accept: 'application/json' } });
-    const text = await res.text();
-    if (res.status === 400 || res.status === 404) {
-      throw createPluginError(PluginError.NovelNotFound, {
-        status: res.status,
-        url: `${SITE}/story/${id}`,
-      });
-    }
-    assertNoChallenge(text, url, res.url);
-    checkResponse(res);
-    let story: any;
-    try {
-      story = JSON.parse(text);
-    } catch {
-      throw createPluginError(PluginError.InvalidResponse, { url });
-    }
+    const story: any = await this.fetchJson(url, {
+      statuses: [400, 404],
+      code: PluginError.NovelNotFound,
+      url: `${SITE}/story/${id}`,
+    });
     const chapters = (story.parts || [])
       .filter((part: any) => part.id && !part.draft)
       .map((part: any, index: number) => ({
@@ -344,15 +489,41 @@ class WattpadPlugin {
       throw createPluginError(PluginError.ChapterNotFound, { url: path });
     }
     const url = `${SITE}/apiv2/storytext?id=${id}`;
-    const res = await fetchApi(url);
-    const text = await res.text();
-    assertNoChallenge(text, url, res.url);
-    checkResponse(res, { notFoundCode: PluginError.ChapterNotFound });
-    if (!text.trim().startsWith('<')) {
-      throw createPluginError(PluginError.ChapterNotFound, {
-        status: res.status,
-        url,
-      });
+    const fetchChapterHtml = async (): Promise<string> => {
+      const res = await fetchApi(url);
+      const text = await res.text();
+      assertNoChallenge(text, url, res.url);
+      checkResponse(res, { notFoundCode: PluginError.ChapterNotFound });
+      if (!text.trim().startsWith('<')) {
+        throw createPluginError(PluginError.ChapterNotFound, {
+          status: res.status,
+          url,
+        });
+      }
+      return text;
+    };
+    let text: string;
+    try {
+      text = await fetchChapterHtml();
+    } catch (e: any) {
+      if (!this.isChallengeError(e)) throw e;
+      // storytext adalah HTML, jadi HTML WebView bisa langsung dipakai
+      // sesudah lolos isChallengeHtml di fetchViaWebviewHtml.
+      const wv = await this.fetchViaWebviewHtml(url, 'p');
+      if (wv.html) {
+        text = wv.html;
+      } else if (wv.freshCookie) {
+        try {
+          text = await fetchChapterHtml();
+        } catch (retryError: any) {
+          if (this.isChallengeError(retryError)) {
+            throw this.challengeError(retryError.code, url, retryError.status);
+          }
+          throw retryError;
+        }
+      } else {
+        throw this.challengeError(e.code, url, e.status);
+      }
     }
     const html = sanitizeHtml(text, { baseUrl: `${SITE}/${id}` });
     if (!html) {

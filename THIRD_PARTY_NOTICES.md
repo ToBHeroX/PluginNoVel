@@ -6,7 +6,14 @@ dari [rickyond/plugnovindo](https://github.com/rickyond/plugnovindo)
 
 Archives Novel, Baca Light Novel, IndoWebNovel, Kaito Novel,
 Kaori Translation, MGNovel, NovelGo, NovelGratis, NovelID, NovelRingan,
-RanahNovel, SakuraNovel, Soafp Translation, Wattpad, WBNovel.
+RanahNovel, SakuraNovel, Soafp Translation, WBNovel.
+
+Wattpad berawal dari plugin plugnovindo yang sama, tetapi kini
+dimodifikasi sendiri di repository ini (sumber
+`plugins/indonesian/wattpad.ts`): pencarian relevansi bahasa
+Indonesia + semua bahasa, fallback WebView, dan cover Referer.
+MGNovel adalah salinan plugnovindo dengan patch lokal fallback
+WebView otomatis. Keduanya tetap di bawah lisensi MIT di atas.
 
 Copyright (c) rickyond dan para kontributor plugnovindo.
 
