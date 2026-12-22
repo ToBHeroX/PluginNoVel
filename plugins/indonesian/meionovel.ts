@@ -220,7 +220,7 @@ const BROWSER_UA =
 class MeioNovel implements Plugin.PagePlugin {
   id = 'meionovel';
   name = 'MeioNovel';
-  version = '3.0.1';
+  version = '3.0.2';
   icon = 'src/id/meionovel/icon.png';
   site = 'https://meionovels.com/';
   // Cover dari CDN situs: kirim Referer supaya tidak kena anti-hotlink.
@@ -309,12 +309,10 @@ class MeioNovel implements Plugin.PagePlugin {
     notFoundCode: PluginErrorCode,
   ): Promise<string> {
     try {
-      const res = await fetchApi(url, {
-        headers: {
-          'User-Agent': BROWSER_UA,
-          'Accept-Language': 'id-ID,id;q=0.9',
-        },
-      });
+      // Header plek resmi: UA bawaan aplikasi. UA karangan kami (Pixel 8)
+      // dicurigai membuat anti-bot menolak POST /baca/* walau GET daftar
+      // lolos (bug 2026-12-22: popular jalan, parseNovel gagal umum).
+      const res = await fetchApi(url);
       const html = await res.text();
       // The Cloudflare check answers 403: report it as "open in WebView".
       assertNoChallenge(html, url, res.url);
@@ -366,7 +364,6 @@ class MeioNovel implements Plugin.PagePlugin {
     const res = await fetchApi(endpoint, {
       method: 'POST',
       headers: {
-        'User-Agent': BROWSER_UA,
         'Content-Type': 'application/json',
         'Accept': 'application/json',
         'X-CSRF-TOKEN': csrf,
@@ -421,14 +418,21 @@ class MeioNovel implements Plugin.PagePlugin {
     const configMatch = html.match(/chapterList\(JSON\.parse\('([^']+)'\)\)/);
     const csrf = html.match(/<meta name="csrf-token" content="([^"]+)"/);
     if (!configMatch || !csrf) {
-      throw createPluginError(PluginError.InvalidResponse, { url: pageUrl });
+      throw createPluginError(PluginError.InvalidResponse, {
+        url: pageUrl,
+        message:
+          'Halaman novel MeioNovel tidak memuat token daftar bab (struktur situs mungkin berubah atau halaman terhalang verifikasi).',
+      });
     }
     const config = JSON.parse(
       // A JS string literal holding JSON: `\u0022` is `"`, `\\\/` is `/`.
       configMatch[1].replace(/\\u0022/g, '"').replace(/\\+\//g, '/'),
     ) as { url?: string; novel?: number; token?: string };
     if (!config.url || !config.token) {
-      throw createPluginError(PluginError.InvalidResponse, { url: pageUrl });
+      throw createPluginError(PluginError.InvalidResponse, {
+        url: pageUrl,
+        message: 'Token daftar bab MeioNovel tidak lengkap.',
+      });
     }
 
     const data = await this.postJson(config.url, csrf[1], pageUrl, {
@@ -437,15 +441,34 @@ class MeioNovel implements Plugin.PagePlugin {
       params: page === '1' ? {} : { page },
     });
     if (typeof data.html !== 'string') {
-      throw createPluginError(PluginError.InvalidResponse, { url: config.url });
+      throw createPluginError(PluginError.InvalidResponse, {
+        url: config.url,
+        message:
+          'MeioNovel tidak mengembalikan daftar bab' +
+          (typeof data.pesan === 'string' ? ': "' + data.pesan + '"' : '.'),
+      });
     }
 
-    const $ = parseHTML(data.html);
+    return this.parseChapterRows(data.html, novelPath, page);
+  }
+
+  /**
+   * Parse baris bab dari fragmen HTML /baca/daftar maupun DOM halaman novel
+   * yang sudah ter-render di WebView (struktur barisnya sama). Bab berbayar
+   * ditandai 🔒 di nama (ikon gembok / label Premium-Koin di barisnya);
+   * bab terkunci tidak dibuka paksa — parseChapter tetap menolaknya dengan
+   * pesan terkunci.
+   */
+  private parseChapterRows(
+    html: string,
+    novelPath: string,
+    page: string,
+  ): { chapters: Plugin.ChapterItem[]; totalPages: number } {
+    const $ = parseHTML(html);
     const chapters: Plugin.ChapterItem[] = [];
+    const seen: Record<string, boolean> = {};
     $('[data-chapter-scroll]').each((_, group) => {
-      // Light novels group chapters under a "Volume N" heading.
       const volume = $(group).prev('h3').find('span').first().text().trim();
-      // `.trap-link` rows are hidden honeypot links; never follow them.
       $(group)
         .find('a[id^="ch-"]')
         .not('.trap-link')
@@ -454,11 +477,22 @@ class MeioNovel implements Plugin.PagePlugin {
           if (!path || path === novelPath || path.indexOf(novelPath) !== 0) {
             return;
           }
+          if (seen[path]) return;
+          seen[path] = true;
           const label = $(el).children('span').first().text().trim();
           const title = $(el).children('span').eq(1).text().trim();
           const number = label.match(/(\d+(?:\.\d+)?)/);
+          const rowText = $(el).text();
+          const locked =
+            /premium|koin|berbayar|terkunci/i.test(rowText) ||
+            $(el).find('svg, i, span').filter((__, n) =>
+              /lock|gembok/i.test(
+                ($(n).attr('class') || '') + ' ' + ($(n).attr('data-icon') || ''),
+              ),
+            ).length > 0;
           chapters.push({
             name:
+              (locked ? '🔒 ' : '') +
               (volume ? volume + ' ' : '') +
               (label || 'Bab') +
               (title ? ' - ' + title : ''),
@@ -481,11 +515,77 @@ class MeioNovel implements Plugin.PagePlugin {
     return { chapters, totalPages };
   }
 
+  /**
+   * Daftar bab dengan cadangan berlapis (bug 2026-12-22: popular jalan di
+   * HP Surya tapi parseNovel gagal umum — langkah yang hanya ada di
+   * parseNovel adalah POST /baca/daftar bertoken sesi):
+   * 1. POST seperti biasa dari HTML halaman yang sudah diambil.
+   * 2. Bila gagal, ambil ulang halaman novel (token + csrf segar) lalu
+   *    POST lagi — token bersifat singkat/terikat sesi dan bisa kedaluwarsa
+   *    atau terkonsumsi script halaman di WebView.
+   * 3. Bila masih gagal, render halaman novel di WebView tersembunyi dan
+   *    tunggu baris babnya muncul (script situs sendiri yang memuat daftar
+   *    bab di sana), lalu parse DOM ter-render itu.
+   * Error terakhir dilempar apa adanya bila semua cadangan gagal.
+   */
+  private async fetchChapterListResilient(
+    html: string,
+    pageUrl: string,
+    novelPath: string,
+    page: string,
+  ): Promise<{ chapters: Plugin.ChapterItem[]; totalPages: number }> {
+    try {
+      return await this.fetchChapterList(html, pageUrl, novelPath, page);
+    } catch (firstError) {
+      try {
+        const freshHtml = await this.fetchHtml(
+          pageUrl,
+          PluginError.NovelNotFound,
+        );
+        return await this.fetchChapterList(
+          freshHtml,
+          pageUrl,
+          novelPath,
+          page,
+        );
+      } catch {
+        const rendered = await this.fetchRenderedChapterList(
+          pageUrl,
+          novelPath,
+          page,
+        );
+        if (rendered && rendered.chapters.length) return rendered;
+        throw firstError;
+      }
+    }
+  }
+
+  private async fetchRenderedChapterList(
+    pageUrl: string,
+    novelPath: string,
+    page: string,
+  ): Promise<{ chapters: Plugin.ChapterItem[]; totalPages: number } | undefined> {
+    if (typeof fetchViaWebview !== 'function') return undefined;
+    try {
+      const result: any = await fetchViaWebview(pageUrl, {
+        waitForSelector: 'a[id^="ch-"]',
+        timeoutMs: 30000,
+        settleMs: 2000,
+        userAgent: BROWSER_UA,
+      });
+      const html = result && result.html;
+      if (!html || isChallengeHtml(html, pageUrl, pageUrl)) return undefined;
+      return this.parseChapterRows(html, novelPath, page);
+    } catch {
+      return undefined;
+    }
+  }
+
   async parsePage(novelPath: string, page: string): Promise<Plugin.SourcePage> {
     const path = this.novelPathOf(novelPath);
     const url = this.url(path) + (page === '1' ? '' : '?page=' + page);
     const html = await this.fetchHtml(url, PluginError.NovelNotFound);
-    const list = await this.fetchChapterList(html, url, path, page);
+    const list = await this.fetchChapterListResilient(html, url, path, page);
     return { chapters: list.chapters };
   }
 
@@ -505,8 +605,11 @@ class MeioNovel implements Plugin.PagePlugin {
       const link = $(el).find('h3 a').first();
       const path = this.toPath(link.attr('href'));
       if (!path || !/^novel\/[^/]+\/$/.test(path)) return;
+      // Novel berbayar ditandai 🔒 supaya kelihatan sebelum dibuka;
+      // sebagian novel MeioNovel gratis, sebagian koin/Premium.
+      const paid = /premium|berbayar/i.test($(el).text());
       novels.push({
-        name: link.text().trim(),
+        name: (paid ? '🔒 ' : '') + link.text().trim(),
         path,
         cover: $(el).find('img').first().attr('src'),
       });
@@ -603,7 +706,7 @@ class MeioNovel implements Plugin.PagePlugin {
       if (count) novel.ratingCount = count;
     }
 
-    const list = await this.fetchChapterList(html, url, path, '1');
+    const list = await this.fetchChapterListResilient(html, url, path, '1');
     novel.chapters = list.chapters;
     novel.totalPages = list.totalPages;
     return novel;
