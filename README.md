@@ -43,11 +43,20 @@ LNReader. Ikon plugin tersebut masih menunjuk ke repository plugnovindo.
   Indonesia + semua bahasa, kata acak = 0 hasil), fallback WebView otomatis
   bila kena verifikasi, cover dengan Referer anti-hotlink.
 
+- **MeioNovel** (meionovels.com) — adaptasi plugin resmi lnreader-plugins
+  (MIT) dengan pesan error bahasa Indonesia dan fallback WebView otomatis.
+  Bab terkunci koin/Premium tidak dibuka.
+
+- **Royal Road** (royalroad.com) — adaptasi plugin resmi lnreader-plugins
+  (MIT); semua tampilan diterjemahkan en→id (judul, sinopsis, genre,
+  judul bab, isi bab), sinopsis diawali judul asli + penulis, fallback
+  WebView otomatis bila kena verifikasi. Bab terkunci/Patreon tidak dibuka.
+
 Plugin salinan plugnovindo lainnya: Archives Novel, Baca Light Novel,
 IndoWebNovel, Kaori Translation, MGNovel (dengan patch lokal fallback
 WebView), NovelGo, NovelGratis, NovelID, NovelRingan, RanahNovel,
-SakuraNovel, Soafp Translation, WBNovel, Kaito Novel.
-Total 18 plugin dalam satu repository ini.
+SakuraNovel, Soafp Translation, Kaito Novel.
+Total 19 plugin dalam satu repository ini.
 
 ## Sesudah update plugin
 

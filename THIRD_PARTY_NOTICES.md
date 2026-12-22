@@ -6,7 +6,7 @@ dari [rickyond/plugnovindo](https://github.com/rickyond/plugnovindo)
 
 Archives Novel, Baca Light Novel, IndoWebNovel, Kaito Novel,
 Kaori Translation, MGNovel, NovelGo, NovelGratis, NovelID, NovelRingan,
-RanahNovel, SakuraNovel, Soafp Translation, WBNovel.
+RanahNovel, SakuraNovel, Soafp Translation.
 
 Wattpad berawal dari plugin plugnovindo yang sama, tetapi kini
 dimodifikasi sendiri di repository ini (sumber
@@ -36,6 +36,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Plugin MeioNovel dan Royal Road diadaptasi dari plugin resmi
+[lnreader/lnreader-plugins](https://github.com/lnreader/lnreader-plugins)
+(indonesian/meionovel v3.0.0 dan english/royalroad v2.3.5), lisensi MIT,
+Copyright (c) 2021 Rajarshee Chatterjee dan para kontributor
+lnreader-plugins, dengan teks lisensi MIT yang sama seperti di atas.
+Modifikasi kami: pesan error bahasa Indonesia, fallback WebView otomatis,
+dan untuk Royal Road penerjemahan en→id.
 
 Plugin WTR-Lab adalah karya repository ini sendiri.
 Repository ini hanya menyediakan skrip parser dan tidak meng-host konten
