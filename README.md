@@ -52,11 +52,17 @@ LNReader. Ikon plugin tersebut masih menunjuk ke repository plugnovindo.
   judul bab, isi bab), sinopsis diawali judul asli + penulis, fallback
   WebView otomatis bila kena verifikasi. Bab terkunci/Patreon tidak dibuka.
 
+- **Baka-Tsuki** (baka-tsuki.org/project) — adaptasi plugin resmi
+  lnreader-plugins (MIT); katalog light novel Inggris wiki Baka-Tsuki,
+  semua tampilan diterjemahkan en→id (judul, sinopsis, genre, judul bab,
+  isi bab), sinopsis diawali judul asli + penulis bila ada di halaman,
+  fallback WebView otomatis bila kena verifikasi. Gratis tanpa login/VIP.
+
 Plugin salinan plugnovindo lainnya: Archives Novel, Baca Light Novel,
 IndoWebNovel, Kaori Translation, MGNovel (dengan patch lokal fallback
 WebView), NovelGo, NovelGratis, NovelID, NovelRingan, RanahNovel,
 SakuraNovel, Soafp Translation, Kaito Novel.
-Total 19 plugin dalam satu repository ini.
+Total 20 plugin dalam satu repository ini.
 
 ## Sesudah update plugin
 
@@ -71,4 +77,4 @@ Repository yang sama bisa dipakai di Chimahon (Novel extensions →
 Extension repositories → Add repository, tempel URL di atas).
 Penting: Chimahon mengelompokkan plugin `Bahasa Indonesia` sebagai
 bahasa "Other", jadi buka filter bahasa di Novel extensions dan
-nyalakan **Other** supaya 18 plugin ini muncul.
+nyalakan **Other** supaya 20 plugin ini muncul.
