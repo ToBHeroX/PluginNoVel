@@ -58,11 +58,20 @@ LNReader. Ikon plugin tersebut masih menunjuk ke repository plugnovindo.
   isi bab), sinopsis diawali judul asli + penulis bila ada di halaman,
   fallback WebView otomatis bila kena verifikasi. Gratis tanpa login/VIP.
 
+- **NovelBin** (novelbin.xyz) — adaptasi plugin resmi lnreader-plugins
+  (MIT); katalog web novel Inggris (termasuk genre Isekai/LitRPG) lewat
+  JSON CDN situsnya, semua tampilan diterjemahkan en→id (judul, sinopsis,
+  genre, judul bab, isi bab), sinopsis diawali judul asli + penulis,
+  pencarian disaring berdasarkan relevansi (kata acak = 0 hasil),
+  fallback WebView otomatis bila kena verifikasi. Gratis tanpa login/VIP.
+  Pencarian pertama mengunduh indeks situsnya (±2,9 MB terkompresi)
+  sekali per sesi, jadi bisa terasa beberapa detik.
+
 Plugin salinan plugnovindo lainnya: Archives Novel, Baca Light Novel,
 IndoWebNovel, Kaori Translation, MGNovel (dengan patch lokal fallback
 WebView), NovelGo, NovelGratis, NovelID, NovelRingan, RanahNovel,
 SakuraNovel, Soafp Translation, Kaito Novel.
-Total 20 plugin dalam satu repository ini.
+Total 21 plugin dalam satu repository ini.
 
 ## Sesudah update plugin
 
@@ -77,4 +86,4 @@ Repository yang sama bisa dipakai di Chimahon (Novel extensions →
 Extension repositories → Add repository, tempel URL di atas).
 Penting: Chimahon mengelompokkan plugin `Bahasa Indonesia` sebagai
 bahasa "Other", jadi buka filter bahasa di Novel extensions dan
-nyalakan **Other** supaya 20 plugin ini muncul.
+nyalakan **Other** supaya 21 plugin ini muncul.

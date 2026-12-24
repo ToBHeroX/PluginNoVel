@@ -37,14 +37,14 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Plugin MeioNovel, Royal Road, dan Baka-Tsuki diadaptasi dari plugin resmi
+Plugin MeioNovel, Royal Road, Baka-Tsuki, dan NovelBin diadaptasi dari plugin resmi
 [lnreader/lnreader-plugins](https://github.com/lnreader/lnreader-plugins)
 (indonesian/meionovel v3.0.0, english/royalroad v2.3.5, dan
-english/bakaTsuki v1.1.1), lisensi MIT,
+english/bakaTsuki v1.1.1, dan english/novelbin v3.0.2), lisensi MIT,
 Copyright (c) 2021 Rajarshee Chatterjee dan para kontributor
 lnreader-plugins, dengan teks lisensi MIT yang sama seperti di atas.
 Modifikasi kami: pesan error bahasa Indonesia, fallback WebView otomatis,
-dan untuk Royal Road serta Baka-Tsuki penerjemahan en→id.
+dan untuk Royal Road, Baka-Tsuki, serta NovelBin penerjemahan en→id.
 
 Plugin WTR-Lab adalah karya repository ini sendiri.
 Repository ini hanya menyediakan skrip parser dan tidak meng-host konten
