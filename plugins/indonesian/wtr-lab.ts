@@ -195,7 +195,7 @@ class WtrLabPlugin implements Plugin.PluginBase {
   name = 'WTR-Lab';
   icon = 'src/id/wtr-lab/icon.png';
   site = 'https://wtr-lab.com/';
-  version = '1.0.15';
+  version = '1.0.16';
 
   private translationCache = new Map<string, string>();
 
@@ -755,6 +755,112 @@ class WtrLabPlugin implements Plugin.PluginBase {
     return lines.map(line => this.translationCache.get(line) || line);
   }
 
+  /**
+   * Rapikan header bab yang menyatu dengan paragraf pertama.
+   * Sebagian novel (mis. Circle of Inevitability, screenshot Surya
+   * 2026-12-26) membuka isi bab dengan satu baris menyatu:
+   * "Lingkaran Keniscayaan Volume 1, Bab 55: Harganya. Berdasarkan
+   * ritual pemanggilan..." — judul novel + volume + bab + judul bab
+   * menempel di awal paragraf isi. Pisahkan jadi baris header rapi
+   * tersendiri ("Lingkaran Keniscayaan Volume 1" / "Bab 55: Harganya")
+   * dan paragraf isi mulai bersih tanpa pengulangan header.
+   * Hanya baris pertama/kedua yang diperiksa dan polanya ketat
+   * (wajib ada Volume/Bab/Chapter + nomor + titik dua), jadi bab
+   * tanpa pola ini tidak berubah sama sekali.
+   */
+  private tidyChapterHeader(lines: string[]): {
+    header: string[];
+    lines: string[];
+  } {
+    const none = { header: [] as string[], lines };
+    if (!lines.length) return none;
+    // Pola dari yang paling lengkap ke paling sederhana. Grup terakhir
+    // yang terisi adalah sisa paragraf isi (boleh kosong bila header
+    // berdiri sendiri sebagai satu baris penuh).
+    const cap = (w: string) =>
+      w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+    const patterns: {
+      re: RegExp;
+      header: (m: RegExpMatchArray) => string[];
+      rest: number;
+    }[] = [
+      {
+        // Judul Volume X, Bab Y: Judul Bab. Isi...
+        re: /^(.{2,70}?)\s+Volume\s+(\d+|[IVXL]+)\s*[,，]\s*(Bab|Chapter)\s+(\d+)\s*[:：-]\s*(.{1,80}?)([.!?])\s+(\S.*)$/i,
+        header: m => [
+          `${m[1].trim()} Volume ${m[2]}`,
+          `${cap(m[3])} ${m[4]}: ${m[5].trim()}${m[6] === '.' ? '' : m[6]}`,
+        ],
+        rest: 7,
+      },
+      {
+        // Judul Volume X, Bab Y: Judul Bab  (baris header saja)
+        re: /^(.{2,70}?)\s+Volume\s+(\d+|[IVXL]+)\s*[,，]\s*(Bab|Chapter)\s+(\d+)\s*[:：-]\s*(.{1,80}?)\.?$/i,
+        header: m => [
+          `${m[1].trim()} Volume ${m[2]}`,
+          `${cap(m[3])} ${m[4]}: ${m[5].trim()}`,
+        ],
+        rest: 0,
+      },
+      {
+        // Volume X, Bab Y: Judul Bab. Isi...
+        re: /^Volume\s+(\d+|[IVXL]+)\s*[,，]\s*(Bab|Chapter)\s+(\d+)\s*[:：-]\s*(.{1,80}?)([.!?])\s+(\S.*)$/i,
+        header: m => [
+          `Volume ${m[1]}`,
+          `${cap(m[2])} ${m[3]}: ${m[4].trim()}${m[5] === '.' ? '' : m[5]}`,
+        ],
+        rest: 6,
+      },
+      {
+        // Judul, Bab Y: Judul Bab. Isi... (tanpa volume)
+        re: /^(.{2,70}?)\s*[,，]\s*(Bab|Chapter)\s+(\d+)\s*[:：-]\s*(.{1,80}?)([.!?])\s+(\S.*)$/i,
+        header: m => [
+          m[1].trim(),
+          `${cap(m[2])} ${m[3]}: ${m[4].trim()}${m[5] === '.' ? '' : m[5]}`,
+        ],
+        rest: 6,
+      },
+      {
+        // Bab Y: Judul Bab. Isi...
+        re: /^(Bab|Chapter)\s+(\d+)\s*[:：-]\s*(.{1,80}?)([.!?])\s+(\S.*)$/i,
+        header: m => [
+          `${cap(m[1])} ${m[2]}: ${m[3].trim()}${m[4] === '.' ? '' : m[4]}`,
+        ],
+        rest: 5,
+      },
+    ];
+    for (let i = 0; i < Math.min(2, lines.length); i++) {
+      const line = lines[i].trim();
+      for (const p of patterns) {
+        const m = line.match(p.re);
+        if (!m) continue;
+        const header = p.header(m);
+        const rest = p.rest ? (m[p.rest] || '').trim() : '';
+        const out = lines.slice();
+        if (rest) out[i] = rest;
+        else out.splice(i, 1);
+        // Baris sebelum header yang cuma judul bab duplikat
+        // ("Bab 55 Harga" lalu header "Bab 55: Harganya") dibuang,
+        // supaya judul bab tidak tampil dua kali.
+        if (i > 0) {
+          const prev = out[i - 1].trim();
+          const babNo = header.join(' ').match(/(?:Bab|Chapter)\s+(\d+)/i);
+          const prevBab = prev.match(/^(?:Bab|Chapter)\s+(\d+)\b/i);
+          if (
+            prev.length <= 80 &&
+            babNo &&
+            prevBab &&
+            prevBab[1] === babNo[1]
+          ) {
+            out.splice(i - 1, 1);
+          }
+        }
+        return { header, lines: out.filter(l => l.trim()) };
+      }
+    }
+    return none;
+  }
+
   async parseChapter(chapterPath: string): Promise<string> {
     const match = chapterPath.match(/\/novel\/(\d+)\/[^/]+\/chapter-(\d+)/);
     const chapterUrl = this.resolveUrl(chapterPath, false);
@@ -872,9 +978,17 @@ class WtrLabPlugin implements Plugin.PluginBase {
             const translated = rawTitle ? translatedAll.slice(1) : translatedAll;
             const escape = (t: string) =>
               t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            const parts = title ? [`<p><b>${escape(title)}</b></p>`] : [];
+            // Header volume/bab yang menyatu di paragraf pertama
+            // dipisah rapi; bila ketemu, judul generik tidak ditambah
+            // lagi supaya judul bab tidak dobel.
+            const tidy = this.tidyChapterHeader(translated);
+            const parts = tidy.header.length
+              ? tidy.header.map(h => `<p><b>${escape(h)}</b></p>`)
+              : title
+                ? [`<p><b>${escape(title)}</b></p>`]
+                : [];
             return parts
-              .concat(translated.map(line => `<p>${escape(line)}</p>`))
+              .concat(tidy.lines.map(line => `<p>${escape(line)}</p>`))
               .join('\n');
           }
           // success tapi body kosong: coba layanan berikutnya, jangan
@@ -914,8 +1028,10 @@ class WtrLabPlugin implements Plugin.PluginBase {
               .replace(/&/g, '&amp;')
               .replace(/</g, '&lt;')
               .replace(/>/g, '&gt;');
-          return translated
-            .map(line => `<p>${escape(line)}</p>`)
+          const tidy = this.tidyChapterHeader(translated);
+          return tidy.header
+            .map(h => `<p><b>${escape(h)}</b></p>`)
+            .concat(tidy.lines.map(line => `<p>${escape(line)}</p>`))
             .join('\n');
         };
         const fetchState: { webviewTried?: boolean } = {};
