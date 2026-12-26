@@ -251,6 +251,9 @@ const searchPageSize = 50;
 /**
  * NovelBin (https://novelbin.xyz/) — adaptasi plugin resmi
  * lnreader/lnreader-plugins english/novelbin v3.0.2 (MIT), versi kami
+ * 3.0.4: genre halaman novel memakai kamus lokal yang sama dengan label
+ * filter (3.0.3 menerjemahkan genre pakai mesin: Action jadi "Tindakan",
+ * Romance jadi "Roman"); genre tak dikenal tetap diterjemahkan mesin.
  * 3.0.3: semua tampilan diterjemahkan en->id mekanisme Google Translate
  * yang sama seperti Baka-Tsuki/Royal Road, judul asli + penulis di awal
  * sinopsis, genre label Indonesia, pencarian relevansi (judul persis di
@@ -265,7 +268,7 @@ class NovelBinPlugin implements Plugin.PluginBase {
   name = 'NovelBin';
   icon = 'src/en/novelbin/icon.png';
   site = 'https://novelbin.xyz/';
-  version = '3.0.3';
+  version = '3.0.4';
 
   // The site's JSON lives on BunnyCDN, which requires the site's Origin header.
   apiBase = 'https://boxnovela.b-cdn.net/';
@@ -680,10 +683,41 @@ class NovelBinPlugin implements Plugin.PluginBase {
     const genreList = (detail.genres || [])
       .map(g => this.decodeEntities(g).trim())
       .filter(Boolean);
+    // Genre pakai kamus lokal, labelnya sama persis dengan filter di atas
+    // (pola WTR-Lab): terjemahan mesin harfiah, Action jadi "Tindakan" dan
+    // Romance jadi "Roman". Genre di luar kamus tetap ikut batch mesin.
+    const genreId: Record<string, string> = {
+      action: 'Aksi', adventure: 'Petualangan', comedy: 'Komedi',
+      drama: 'Drama', eastern: 'Timur', 'fan-fiction': 'Fiksi Penggemar',
+      'fan fiction': 'Fiksi Penggemar', fantasy: 'Fantasi',
+      game: 'Permainan', harem: 'Harem', historical: 'Sejarah',
+      horror: 'Horor', isekai: 'Isekai', josei: 'Josei', litrpg: 'LitRPG',
+      magic: 'Sihir', 'magical realism': 'Realisme Magis',
+      'martial arts': 'Bela Diri', mature: 'Dewasa', mecha: 'Mecha',
+      military: 'Militer', 'modern life': 'Kehidupan Modern',
+      mystery: 'Misteri', other: 'Lainnya', psychological: 'Psikologis',
+      reincarnation: 'Reinkarnasi', romance: 'Romansa',
+      'school life': 'Kehidupan Sekolah', 'sci-fi': 'Fiksi Ilmiah',
+      'science fiction': 'Fiksi Ilmiah', seinen: 'Seinen',
+      shoujo: 'Shoujo', 'shoujo ai': 'Shoujo Ai', shounen: 'Shounen',
+      'shounen ai': 'Shounen Ai', 'slice of life': 'Potongan Kehidupan',
+      sports: 'Olahraga', supernatural: 'Supranatural', system: 'Sistem',
+      thriller: 'Thriller', tragedy: 'Tragedi', urban: 'Perkotaan',
+      war: 'Perang', wuxia: 'Wuxia', xianxia: 'Xianxia',
+      xuanhuan: 'Xuanhuan', yaoi: 'Yaoi', yuri: 'Yuri',
+      cultivation: 'Kultivasi', apocalypse: 'Kiamat', business: 'Bisnis',
+      'gender bender': 'Gender Bender', 'second chance': 'Kesempatan Kedua',
+      transmigration: 'Transmigrasi', 'virtual reality': 'Realitas Virtual',
+      'weak to strong': 'Lemah Jadi Kuat',
+    };
+    const genreKnown = genreList.map(
+      g => genreId[g.toLowerCase()] || '',
+    );
+    const genreUnknown = genreList.filter((_, i) => !genreKnown[i]);
     const batch = [
       originalName,
       ...summaryParas,
-      ...genreList,
+      ...genreUnknown,
       ...chapters.map(c => c.name),
     ];
     const translated = await this.translateToIndonesian(batch);
@@ -693,8 +727,12 @@ class NovelBinPlugin implements Plugin.PluginBase {
       .map(() => translated[idx++])
       .filter(Boolean)
       .join('\n\n');
+    const genreTranslated: Record<string, string> = {};
+    genreUnknown.forEach(g => {
+      genreTranslated[g] = translated[idx++] || g;
+    });
     novel.genres = genreList
-      .map(() => translated[idx++])
+      .map((g, i) => genreKnown[i] || genreTranslated[g] || g)
       .filter(Boolean)
       .join(', ');
     chapters.forEach(ch => {
