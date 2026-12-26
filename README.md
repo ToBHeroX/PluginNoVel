@@ -67,11 +67,17 @@ LNReader. Ikon plugin tersebut masih menunjuk ke repository plugnovindo.
   Pencarian pertama mengunduh indeks situsnya (±2,9 MB terkompresi)
   sekali per sesi, jadi bisa terasa beberapa detik.
 
+- **Grensia** (grensia.blogspot.com) — adaptasi plugin resmi
+  lnreader-plugins (MIT); arsip light novel terjemahan bahasa Indonesia
+  (38 seri, sudah bahasa Indonesia tanpa terjemahan mesin), gratis tanpa
+  login/VIP. Situsnya tidak aktif sejak 2022, jadi ini koleksi arsip,
+  bukan sumber bab baru; sebagian seri tidak tamat di sana.
+
 Plugin salinan plugnovindo lainnya: Archives Novel, Baca Light Novel,
 IndoWebNovel, Kaori Translation, MGNovel (dengan patch lokal fallback
 WebView), NovelGo, NovelGratis, NovelID, NovelRingan, RanahNovel,
 SakuraNovel, Soafp Translation, Kaito Novel.
-Total 21 plugin dalam satu repository ini.
+Total 22 plugin dalam satu repository ini.
 
 ## Sesudah update plugin
 
@@ -86,4 +92,4 @@ Repository yang sama bisa dipakai di Chimahon (Novel extensions →
 Extension repositories → Add repository, tempel URL di atas).
 Penting: Chimahon mengelompokkan plugin `Bahasa Indonesia` sebagai
 bahasa "Other", jadi buka filter bahasa di Novel extensions dan
-nyalakan **Other** supaya 21 plugin ini muncul.
+nyalakan **Other** supaya 22 plugin ini muncul.
